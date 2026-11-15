@@ -129,8 +129,12 @@ class OAuthAPI:
         return TokenResponse.model_validate(payload)
 
     def _json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
-        """OAuth 接口自行处理错误字段, 不走统一解析."""
-        response = self._transport.request("GET", url, params=params)
+        """OAuth 接口自行处理错误字段, 不走统一解析.
+
+        设备码轮询在用户未授权时返回 HTTP 400 + error 字段, 因此这里要求
+        传输层不要因 4xx 抛异常.
+        """
+        response = self._transport.request("GET", url, params=params, raise_for_status=False)
         try:
             payload = response.json()
         except ValueError as exc:

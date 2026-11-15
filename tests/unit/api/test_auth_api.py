@@ -56,9 +56,10 @@ def test_request_device_code_without_device_code_raises():
 
 
 def test_poll_pending_returns_none():
+    # 实测: 用户未授权时返回 HTTP 400 + authorization_pending
     api = make_api(
         lambda request: httpx.Response(
-            200,
+            400,
             json={
                 "error": "authorization_pending",
                 "error_description": "User has not yet completed the authorization",
@@ -69,7 +70,7 @@ def test_poll_pending_returns_none():
 
 
 def test_poll_slow_down_returns_none():
-    api = make_api(lambda request: httpx.Response(200, json={"error": "slow_down"}))
+    api = make_api(lambda request: httpx.Response(400, json={"error": "slow_down"}))
     assert api.poll_device_token(client_id="ak", client_secret="sk", device_code="dc") is None
 
 

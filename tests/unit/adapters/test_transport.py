@@ -114,6 +114,23 @@ def test_4xx_not_retried():
     assert len(calls) == 1
 
 
+def test_4xx_returned_when_not_raising():
+    """OAuth 轮询用 HTTP 400 表示"尚未授权", 需要原样拿到响应."""
+    transport = make_transport(
+        lambda request: httpx.Response(400, json={"error": "authorization_pending"})
+    )
+    response = transport.request(
+        "GET", "https://openapi.baidu.com/oauth/2.0/token", raise_for_status=False
+    )
+    assert response.status_code == 400
+
+
+def test_5xx_still_raises_when_not_raising():
+    transport = make_transport(lambda request: httpx.Response(500, text="boom"), max_attempts=1)
+    with pytest.raises(HTTPError):
+        transport.request("GET", "https://x", raise_for_status=False)
+
+
 def test_timeout_raises_network_error():
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.TimeoutException("timed out")

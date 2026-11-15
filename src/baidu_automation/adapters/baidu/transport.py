@@ -133,8 +133,13 @@ class HttpTransport:
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        raise_for_status: bool = True,
     ) -> httpx.Response:
-        """发送请求, 对网络异常与 5xx/429 做有限次重试."""
+        """发送请求, 对网络异常与 5xx/429 做有限次重试.
+
+        `raise_for_status=False` 时 4xx 也会原样返回, 供 OAuth 轮询这类
+        用 HTTP 400 表达"还没授权"的接口自行解析响应体.
+        """
         last_error: Exception | None = None
         for attempt in range(1, self._max_attempts + 1):
             logger.debug("HTTP {} {} params={}", method, url, _safe_params(params))
@@ -153,7 +158,15 @@ class HttpTransport:
                         status_code=response.status_code,
                         body=response.text[:200],
                     )
-                elif response.status_code >= 400:
+                elif response.status_code >= 400 and raise_for_status:
+                    raise HTTPError(
+                        f"HTTP 请求失败: {response.status_code}",
+                        status_code=response.status_code,
+                        body=response.text[:200],
+                        detail=f"{method} {url}",
+                    )
+                elif response.status_code >= 500:
+                    # 5xx 即使不抛给上层, 也不当作正常响应
                     raise HTTPError(
                         f"HTTP 请求失败: {response.status_code}",
                         status_code=response.status_code,
