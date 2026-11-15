@@ -41,12 +41,12 @@ def list_cmd(
         try:
             entries = client.files.list_dir(target, order=order, desc=int(desc), limit=limit)
         except APIError as exc:
-            # 新账号首次使用应用时目录还不存在, 这不是错误
+            # 新账号首次使用应用时应用目录还不存在, 自动回落到根目录
             if exc.errno == -9 and target == settings.app_dir:
-                typer.echo(f"应用目录 {target} 尚未创建, 首次上传时会自动生成")
-                typer.echo(f"如需立即创建: bd files mkdir {target}")
-                return
-            raise
+                typer.echo(f"应用目录 {target} 尚未创建, 已改为列出网盘根目录")
+                entries = client.files.list_dir("/", order=order, desc=int(desc), limit=limit)
+            else:
+                raise
     _print_entries(entries)
 
 

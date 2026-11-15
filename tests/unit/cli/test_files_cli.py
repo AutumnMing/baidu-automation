@@ -18,7 +18,7 @@ class FakeFilesAPI:
 
     def list_dir(self, path, **kwargs):
         self.calls.append(("list_dir", path, kwargs))
-        if self.missing:
+        if self.missing and path.startswith("/apps/"):
             raise APIError("接口返回错误码 -9: 文件或目录不存在", errno=-9)
         return [
             FileEntry(fs_id=1, path=f"{path}/docs", server_filename="docs", isdir=1),
@@ -103,16 +103,18 @@ def test_delete_with_yes_skips_confirmation(monkeypatch):
     assert fake.files.calls[0][0] == "delete"
 
 
-def test_list_missing_app_dir_shows_hint(monkeypatch):
-    """新账号首次使用时应用目录还不存在, 应给出提示而不是报错."""
-    _patch(monkeypatch, missing=True)
+def test_list_missing_app_dir_falls_back_to_root(monkeypatch):
+    """应用目录不存在时自动回落到根目录, 而不是直接报错."""
+    fake = _patch(monkeypatch, missing=True)
     monkeypatch.setenv("BD_APP_NAME", "autobp")
     result = runner.invoke(app, ["files", "list"])
     assert result.exit_code == 0
-    assert "尚未创建" in result.output
+    assert "已改为列出网盘根目录" in result.output
+    assert fake.files.calls[-1][1] == "/"
 
 
 def test_list_missing_explicit_path_still_errors(monkeypatch):
+    """显式指定且不是默认应用目录时, 路径不存在仍应报错."""
     _patch(monkeypatch, missing=True)
-    result = runner.invoke(app, ["files", "list", "/nope"])
+    result = runner.invoke(app, ["files", "list", "/apps/other"])
     assert result.exit_code != 0
