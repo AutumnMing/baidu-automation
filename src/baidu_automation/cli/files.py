@@ -64,6 +64,29 @@ def search(
     _print_entries(entries)
 
 
+@files_app.command("info")
+def info(
+    ctx: typer.Context,
+    path: str = typer.Argument(..., help="文件或目录的绝对路径"),
+) -> None:
+    """查看文件详情(大小、云端 MD5、分片 MD5)."""
+    settings = current_settings(ctx)
+    with build_client(settings) as client:
+        entry = client.files.meta(path)
+
+    kind = "目录" if entry.is_dir else "文件"
+    typer.echo(f"路径    : {entry.path}")
+    typer.echo(f"类型    : {kind}")
+    typer.echo(f"大小    : {format_bytes(entry.size)} ({entry.size} 字节)")
+    typer.echo(f"fs_id   : {entry.fs_id}")
+    if entry.md5:
+        typer.echo(f"云端 md5: {entry.md5}")
+    if entry.block_list:
+        typer.echo(f"分片数  : {len(entry.block_list)}")
+        for index, digest in enumerate(entry.block_list):
+            typer.echo(f"  [{index}] {digest}")
+
+
 @files_app.command("mkdir")
 def mkdir(
     ctx: typer.Context,

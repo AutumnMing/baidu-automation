@@ -132,6 +132,7 @@ class HttpTransport:
         *,
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
+        files: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         raise_for_status: bool = True,
     ) -> httpx.Response:
@@ -145,7 +146,7 @@ class HttpTransport:
             logger.debug("HTTP {} {} params={}", method, url, _safe_params(params))
             try:
                 response = self._client.request(
-                    method, url, params=params, data=data, headers=headers
+                    method, url, params=params, data=data, files=files, headers=headers
                 )
             except httpx.TimeoutException as exc:
                 last_error = NetworkError(f"请求超时: {method} {url}", detail=str(exc))

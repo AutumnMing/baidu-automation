@@ -112,6 +112,28 @@ bd files copy /apps/autobp/a.txt /apps/autobp/sub
 bd files delete /apps/autobp/a.txt --yes
 ```
 
+上传（默认落在 `/apps/{BD_APP_NAME}`，可用 `--remote` 指定其他目录）：
+
+```bash
+bd upload file D:\data\a.zip
+```
+
+```bash
+bd upload file D:\data\a.zip --remote /apps/autobp/backup --name b.zip --overwrite
+```
+
+```bash
+bd upload dir D:\data\photos
+```
+
+分片大小按账号身份自动选择（普通 4 MB / 会员 16 MB / 超会 32 MB），单文件分片数上限 1024。
+
+查看远端文件详情（大小、云端 MD5、分片 MD5）：
+
+```bash
+bd files info /apps/autobp/a.zip
+```
+
 配置与版本：
 
 ```bash

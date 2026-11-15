@@ -31,6 +31,18 @@ class FakeFilesAPI:
         self.calls.append(("search", key, kwargs))
         return [FileEntry(fs_id=3, path=f"/apps/demo/{key}.txt", server_filename=f"{key}.txt")]
 
+    def meta(self, path, **kwargs):
+        self.calls.append(("meta", path))
+        return FileEntry(
+            fs_id=9,
+            path=path,
+            server_filename=path.rsplit("/", 1)[-1],
+            size=4096,
+            category=6,
+            md5="cloudmd5",
+            block_list=["aaa", "bbb"],
+        )
+
     def create_dir(self, path, **kwargs):
         self.calls.append(("create_dir", path))
         return {"path": path, "errno": 0}
@@ -118,3 +130,13 @@ def test_list_missing_explicit_path_still_errors(monkeypatch):
     _patch(monkeypatch, missing=True)
     result = runner.invoke(app, ["files", "list", "/apps/other"])
     assert result.exit_code != 0
+
+
+def test_info_prints_details(monkeypatch):
+    fake = _patch(monkeypatch)
+    result = runner.invoke(app, ["files", "info", "/apps/demo/a.bin"])
+    assert result.exit_code == 0
+    assert "4096 字节" in result.output
+    assert "aaa" in result.output
+    assert "分片数  : 2" in result.output
+    assert fake.files.calls[-1][0] == "meta"
