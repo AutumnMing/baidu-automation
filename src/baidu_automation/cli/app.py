@@ -8,13 +8,20 @@ from __future__ import annotations
 import typer
 
 from baidu_automation import __version__
+from baidu_automation.cli.auth import auth_app
+from baidu_automation.cli.files import files_app
+from baidu_automation.cli.user import user_app
 from baidu_automation.core.config import Settings, get_settings
 from baidu_automation.core.constants import APP_NAME, DESCRIPTION
+from baidu_automation.core.exceptions import BaiduAutomationError
 from baidu_automation.core.logging import setup_logging
 
 app = typer.Typer(help=DESCRIPTION, no_args_is_help=True, add_completion=False)
 config_app = typer.Typer(help="查看与检查本地配置", no_args_is_help=True)
 app.add_typer(config_app, name="config")
+app.add_typer(auth_app, name="auth")
+app.add_typer(user_app, name="user")
+app.add_typer(files_app, name="files")
 
 
 def _version_callback(value: bool) -> None:
@@ -69,5 +76,9 @@ def config_check(ctx: typer.Context) -> None:
 
 
 def run() -> None:
-    """控制台脚本入口."""
-    app()
+    """控制台脚本入口, 统一把项目异常转成退出码."""
+    try:
+        app()
+    except BaiduAutomationError as exc:
+        typer.secho(f"错误: {exc}", fg=typer.colors.RED, err=True)
+        raise SystemExit(exc.exit_code) from exc

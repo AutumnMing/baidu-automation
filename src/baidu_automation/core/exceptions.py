@@ -73,6 +73,12 @@ class TaskError(BaiduAutomationError):
     exit_code = 7
 
 
+class StorageError(BaiduAutomationError):
+    """本地持久化失败: 令牌文件损坏、加密不可用等."""
+
+    exit_code = 10
+
+
 class NetworkError(BaiduAutomationError):
     """网络层失败: 连接失败、超时、DNS 解析错误等."""
 

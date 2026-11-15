@@ -67,6 +67,10 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+# Typer 的参数声明必须在默认值位置调用 typer.Option / typer.Argument
+"src/baidu_automation/cli/*.py" = ["B008"]
+
 [tool.ruff.format]
 quote-style = "double"
 

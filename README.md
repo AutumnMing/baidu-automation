@@ -45,18 +45,68 @@ bd config check
 
 ## 命令
 
-当前处于 Phase 1（工程骨架），可用命令：
+认证（令牌用 Windows DPAPI 加密后存放于用户配置目录）：
 
 ```bash
-bd version
+bd auth login
 ```
+
+```bash
+bd auth status
+```
+
+```bash
+bd auth logout
+```
+
+账号与容量：
+
+```bash
+bd user info
+```
+
+```bash
+bd user quota
+```
+
+文件操作（路径默认锚定应用目录 `/apps/{BD_APP_NAME}`）：
+
+```bash
+bd files list
+```
+
+```bash
+bd files search 关键词
+```
+
+```bash
+bd files mkdir /apps/autobp/新目录
+```
+
+```bash
+bd files rename /apps/autobp/a.txt b.txt
+```
+
+```bash
+bd files move /apps/autobp/a.txt /apps/autobp/sub
+```
+
+```bash
+bd files copy /apps/autobp/a.txt /apps/autobp/sub
+```
+
+```bash
+bd files delete /apps/autobp/a.txt --yes
+```
+
+配置与版本：
 
 ```bash
 bd config show
 ```
 
 ```bash
-bd config check
+bd version
 ```
 
 ## 开发

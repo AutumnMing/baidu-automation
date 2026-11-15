@@ -257,7 +257,8 @@ class FileAPI:
 
 | 文件 | 职责 |
 |---|---|
-| `app.py` | Typer 主程序、命令组注册、全局选项 |
+| `app.py` | Typer 主程序、命令组注册、全局选项、异常转退出码 |
+| `deps.py` | 命令内部依赖装配：取配置、构建已认证客户端、格式化工具 |
 | `auth.py` | 登录、状态查询、退出登录 |
 | `user.py` | 用户信息和容量查询命令 |
 | `files.py` | 文件列表、搜索和文件管理命令 |
@@ -353,14 +354,14 @@ Service 不应直接拼接 HTTP 请求，也不应承担终端 UI 展示逻辑�
 
 | 文件 | 职责 |
 |---|---|
-| `token_store.py` | Access Token、Refresh Token 的安全存储、读取、更新和清理 |
+| `token_store.py` | 令牌加密落盘：Windows 用 DPAPI，其他平台降级为 0600 文件 |
 | `config_store.py` | 本地用户配置和运行配置持久化 |
 | `task_store.py` | 上传下载任务记录的持久化查询和更新 |
 
 建议：
 
--   Token：优先使用 Windows Credential Manager 或 DPAPI
-    等系统凭据保护机制。
+-   Token：已实现 Windows DPAPI(`CryptProtectData`) 加密落盘，文件位于
+    `%LOCALAPPDATA%\baidu-automation\token.dat`；非 Windows 平台降级为 0600 明文并提示风险。
 -   配置：使用 TOML。
 -   任务：使用 SQLite。
 -   不将 Token 或 Client Secret 明文写入普通配置文件或 Git 仓库。
@@ -614,17 +615,17 @@ API 验证结果，因此本计划不预设固定日历工期。
 
 **目标：** 完成用户授权和基础网盘操作。
 
-| 编号 | 任务 |
-|---|---|
-| T03-01 | 实现 OAuth 授权 |
-| T03-02 | 实现 Token 管理 |
-| T03-03 | 实现 Token 安全持久化 |
-| T03-04 | 实现用户信息 API |
-| T03-05 | 实现容量查询 API |
-| T03-06 | 实现文件列表 API |
-| T03-07 | 实现文件详情和搜索 API |
-| T03-08 | 实现已获授权的文件管理 API |
-| T03-09 | 实现 `auth`、`user`、`files` CLI |
+| 编号 | 任务 | 状态 |
+|---|---|---|
+| T03-01 | 实现 OAuth 授权 | 已完成（设备码 + 授权码 + 刷新） |
+| T03-02 | 实现 Token 管理 | 已完成（临近过期自动刷新，失败清空并提示重登） |
+| T03-03 | 实现 Token 安全持久化 | 已完成（Windows DPAPI 加密落盘） |
+| T03-04 | 实现用户信息 API | 已完成（Phase 2） |
+| T03-05 | 实现容量查询 API | 已完成（Phase 2） |
+| T03-06 | 实现文件列表 API | 已完成（含搜索） |
+| T03-07 | 实现文件详情和搜索 API | 已完成（meta + search） |
+| T03-08 | 实现已获授权的文件管理 API | 已完成（mkdir/rename/move/copy/delete） |
+| T03-09 | 实现 `auth`、`user`、`files` CLI | 已完成 |
 **阶段验收：**
 
 -   用户可以完成授权并查看认证状态。

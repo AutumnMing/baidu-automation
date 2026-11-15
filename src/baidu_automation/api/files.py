@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from baidu_automation.adapters.baidu.models import FileEntry
@@ -54,3 +55,70 @@ class FilesAPI(BaseAPI):
         if not items:
             raise APIError("未查询到文件信息", detail=path)
         return FileEntry.model_validate(items[0])
+
+    def search(
+        self,
+        key: str,
+        *,
+        dir_path: str | None = None,
+        category: int | None = None,
+        recursion: int = 1,
+    ) -> list[FileEntry]:
+        """关键词搜索, 关键词最长 30 个 UTF-8 字符."""
+        params: dict[str, Any] = self._params(method="search", key=key, recursion=recursion)
+        if dir_path:
+            params["dir"] = dir_path
+        if category is not None:
+            params["category"] = category
+        payload = self._transport.get_json(FILE_URL, params=params)
+        return [FileEntry.model_validate(item) for item in payload.get("list") or []]
+
+    def create_dir(self, path: str, *, rtype: int = 0) -> dict[str, Any]:
+        """创建目录; rtype=0 冲突时报错, 1 冲突时重命名."""
+        return self._transport.post_json(
+            FILE_URL,
+            params=self._params(method="create"),
+            data={"path": path, "isdir": 1, "rtype": rtype},
+        )
+
+    def file_manager(
+        self,
+        opera: str,
+        filelist: list[Any],
+        *,
+        ondup: str | None = None,
+        async_mode: int = 0,
+    ) -> dict[str, Any]:
+        """复制 / 移动 / 重命名 / 删除.
+
+        `async_mode`: 0 同步, 1 自适应, 2 异步; 异步时响应带 taskid.
+        """
+        data: dict[str, Any] = {
+            "async": async_mode,
+            "filelist": json.dumps(filelist, ensure_ascii=False),
+        }
+        if ondup:
+            data["ondup"] = ondup
+        return self._transport.post_json(
+            FILE_URL,
+            params=self._params(method="filemanager", opera=opera),
+            data=data,
+        )
+
+    def rename(self, path: str, newname: str) -> dict[str, Any]:
+        return self.file_manager("rename", [{"path": path, "newname": newname}])
+
+    def move(self, path: str, dest: str, *, newname: str | None = None) -> dict[str, Any]:
+        item: dict[str, Any] = {"path": path, "dest": dest}
+        if newname:
+            item["newname"] = newname
+        return self.file_manager("move", [item])
+
+    def copy(self, path: str, dest: str, *, newname: str | None = None) -> dict[str, Any]:
+        item: dict[str, Any] = {"path": path, "dest": dest}
+        if newname:
+            item["newname"] = newname
+        return self.file_manager("copy", [item], ondup="fail")
+
+    def delete(self, paths: list[str]) -> dict[str, Any]:
+        return self.file_manager("delete", list(paths))

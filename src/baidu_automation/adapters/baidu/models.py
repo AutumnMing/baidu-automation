@@ -8,6 +8,30 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class DeviceCodeResponse(BaseModel):
+    """`device/code` 响应."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    device_code: str
+    user_code: str = ""
+    verification_url: str = ""
+    qrcode_url: str = ""
+    expires_in: int = 300
+    interval: int = 5
+
+
+class TokenResponse(BaseModel):
+    """授权换取 / 刷新的令牌响应."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    access_token: str
+    refresh_token: str = ""
+    expires_in: int = 0
+    scope: str = ""
+
+
 class UserInfo(BaseModel):
     """`method=uinfo` 响应."""
 
