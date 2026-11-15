@@ -1,0 +1,73 @@
+"""CLI 主程序: 命令组注册与全局选项.
+
+本层只负责参数解析与输出, 不发起 HTTP 请求, 也不包含业务编排.
+"""
+
+from __future__ import annotations
+
+import typer
+
+from baidu_automation import __version__
+from baidu_automation.core.config import Settings, get_settings
+from baidu_automation.core.constants import APP_NAME, DESCRIPTION
+from baidu_automation.core.logging import setup_logging
+
+app = typer.Typer(help=DESCRIPTION, no_args_is_help=True, add_completion=False)
+config_app = typer.Typer(help="查看与检查本地配置", no_args_is_help=True)
+app.add_typer(config_app, name="config")
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"{APP_NAME} {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    ctx: typer.Context,
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_version_callback,
+        is_eager=True,
+        help="显示版本号并退出",
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="输出 DEBUG 级别日志"),
+) -> None:
+    """百度网盘自动化 CLI."""
+    settings = get_settings()
+    setup_logging("DEBUG" if verbose else settings.log_level)
+    ctx.obj = settings
+
+
+@app.command()
+def version() -> None:
+    """显示版本号."""
+    typer.echo(f"{APP_NAME} {__version__}")
+
+
+@config_app.command("show")
+def config_show(ctx: typer.Context) -> None:
+    """显示当前生效的配置, 敏感值已遮蔽."""
+    settings: Settings = ctx.obj or get_settings()
+    for key, value in settings.to_public_dict().items():
+        typer.echo(f"{key:22s} = {value}")
+
+
+@config_app.command("check")
+def config_check(ctx: typer.Context) -> None:
+    """检查应用凭据是否齐备."""
+    settings: Settings = ctx.obj or get_settings()
+    if not settings.is_configured:
+        typer.echo("凭据缺失: 请在 .env 中设置 BD_APP_KEY 与 BD_APP_SECRET")
+        raise typer.Exit(code=2)
+    typer.echo("凭据已配置")
+    if settings.app_name:
+        typer.echo(f"应用目录: {settings.app_dir}")
+
+
+def run() -> None:
+    """控制台脚本入口."""
+    app()

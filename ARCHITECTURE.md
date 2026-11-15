@@ -2,7 +2,7 @@
 
 > 项目类型：独立 Python CLI 项目\
 > 运行环境：Windows 10/11\
-> Python 版本：3.12+\
+> Python 版本：3.13+\
 > 核心接入方式：自行实现百度网盘官方开放平台 HTTP API 客户端\
 > 工程约定：沿用现有 `pikpak_automation` 项目的目录组织和分层职责\
 > 调研文档：`docs/Baidu-api-reference.md`（官方 API 参考）、`docs/设备码授权.md`（设备码授权流程）
@@ -65,7 +65,7 @@ Baidu Automation 是一个独立项目，与 PikPak Automation
 |---|---|
 | 项目名称 | `Baidu-automation` |
 | Python 包名 | `Baidu_automation` |
-| Python | 3.12+ |
+| Python | 3.13+ |
 | 操作系统 | Windows 10/11 优先 |
 | CLI 框架 | Typer |
 | 终端展示 | Rich |
@@ -580,15 +580,15 @@ API 验证结果，因此本计划不预设固定日历工期。
 
 **目标：** 建立与 PikPak 一致的工程骨架和开发环境。
 
-| 编号 | 任务 |
-|---|---|
-| T01-01 | 创建 Python 项目 |
-| T01-02 | 配置 `pyproject.toml` 和依赖 |
-| T01-03 | 创建完整目录结构 |
-| T01-04 | 实现配置管理 |
-| T01-05 | 实现日志系统和敏感信息过滤 |
-| T01-06 | 实现统一异常体系 |
-| T01-07 | 配置 pytest 测试环境 |
+| 编号 | 任务 | 状态 |
+|---|---|---|
+| T01-01 | 创建 Python 项目 | 已完成（3.13 虚拟环境，editable 安装） |
+| T01-02 | 配置 `pyproject.toml` 和依赖 | 已完成（补 platformdirs，修正 entry point） |
+| T01-03 | 创建完整目录结构 | 已完成（清理包内多余的 .gitignore） |
+| T01-04 | 实现配置管理 | 已完成（TOML + 环境变量 + SecretStr） |
+| T01-05 | 实现日志系统和敏感信息过滤 | 已完成（loguru + 脱敏过滤器） |
+| T01-06 | 实现统一异常体系 | 已完成（7 类异常 + 独立退出码） |
+| T01-07 | 配置 pytest 测试环境 | 已完成（23 个用例通过） |
 **阶段验收：**
 
 -   项目可在 Windows 虚拟环境中安装。

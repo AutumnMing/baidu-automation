@@ -1,3 +1,0 @@
-[console_scripts]
-baidu-automation = baidu_automation.cli.main:run
-bd = baidu_automation.cli.main:run
