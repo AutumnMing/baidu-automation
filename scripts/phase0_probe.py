@@ -30,7 +30,8 @@ REPORT_FILE = ROOT / "docs" / "phase0-results.md"
 OAUTH_BASE = "https://openapi.baidu.com/oauth/2.0"
 PAN = "https://pan.baidu.com"
 LOCATE_URL = "https://d.pcs.baidu.com/rest/2.0/pcs/file"
-HEADERS = {"User-Agent": "pan.baidu.com"}
+# Accept-Encoding 固定 identity: 部分 pcs 节点返回的 gzip 头与实际内容不符, 会导致解码失败
+HEADERS = {"User-Agent": "pan.baidu.com", "Accept-Encoding": "identity"}
 TIMEOUT = 30.0
 
 
@@ -226,6 +227,9 @@ class Probe:
         self.sample_file = f"{self.work_dir}/probe_{int(time.time())}.bin"
         self.file_fsid: int | None = None
         self.upload_host = "https://d.pcs.baidu.com"
+        self.payload = b""
+        self.payload_md5 = ""
+        self.dlink: str | None = None
         self.client = new_client()
 
     # --- 记录与输出
@@ -252,6 +256,21 @@ class Probe:
     def _post(self, url: str, params: dict, data: dict | None = None, files=None):
         params = {**params, "access_token": self.token}
         return self._request("POST", url, params=params, data=data, files=files)
+
+    @staticmethod
+    def _ok(data: dict, *expected_keys: str) -> bool:
+        """判定业务是否成功.
+
+        部分接口(如 meta、单步上传)成功时不返回 errno, 因此不能只看 errno==0.
+        """
+        for key in ("errno", "error_code"):
+            if key in data:
+                return data[key] == 0
+        if "error" in data:
+            return False
+        if not data:
+            return False
+        return all(k in data for k in expected_keys) if expected_keys else True
 
     @staticmethod
     def _brief(payload: dict) -> str:
@@ -327,7 +346,7 @@ class Probe:
             return
         code, data = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "create"},
                                 {"path": self.work_dir, "isdir": 1, "rtype": 1})
-        ok = data.get("errno") == 0
+        ok = self._ok(data, "fs_id")
         detail = self._brief(data)
         if ok:
             detail = f"fs_id={data.get('fs_id')}"
@@ -341,6 +360,8 @@ class Probe:
         payload = os.urandom(1024)  # 内容随机, 避免命中秒传
         md5 = hashlib.md5(payload).hexdigest()
         size = len(payload)
+        self.payload = payload
+        self.payload_md5 = md5
 
         code, pre = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "precreate"},
                                {"path": self.sample_file, "size": size, "isdir": 0,
@@ -381,14 +402,16 @@ class Probe:
                                    {"path": self.sample_file, "size": size, "isdir": 0,
                                     "rtype": 3, "uploadid": uploadid,
                                     "block_list": json.dumps([md5])})
-        ok = created.get("errno") == 0
+        ok = self._ok(created, "fs_id")
         self.file_fsid = created.get("fs_id")
         self.record("C07d", "创建文件 method=create", ok,
-                    f"fs_id={self.file_fsid} md5={created.get('md5')}" if ok
+                    f"fs_id={self.file_fsid} 云端 md5={created.get('md5')}" if ok
                     else self._brief(created))
-        if ok and created.get("md5") and created["md5"].lower() != md5:
-            self.record("C07e", "上传内容校验", False,
-                        f"本地 md5={md5} 云端 md5={created.get('md5')}")
+        if ok and created.get("md5"):
+            # 云端 md5 不是标准十六进制(含 g-z 字符), 与本地 MD5 不可直接比较,
+            # 完整性以 block_list 和下载后的字节比对为准.
+            self.record("C07e", "云端 md5 与本地 MD5 对照", True,
+                        f"本地={md5} 云端={created.get('md5')} (算法不同, 仅记录)")
         return ok
 
     def check_meta(self) -> str | None:
@@ -398,14 +421,17 @@ class Probe:
             return None
         code, data = self._get(f"{PAN}/rest/2.0/xpan/file",
                                {"method": "meta", "path": self.sample_file, "dlink": 1})
-        ok = data.get("errno") == 0
+        ok = self._ok(data, "list")
         dlink = None
         if ok:
-            items = data.get("list") or []
+            items = data.get("list") or data.get("info") or []
             info = items[0] if items else {}
             dlink = info.get("dlink")
+            blocks = info.get("block_list") or []
+            matched = bool(blocks) and blocks[0].lower() == self.payload_md5
             self.record("C08", "查询文件信息 method=meta", True,
-                        f"size={info.get('size')} md5={info.get('md5')} "
+                        f"size={info.get('size')} 云端md5={info.get('md5')} "
+                        f"block_list与本地MD5一致={matched} "
                         f"dlink={'有' if dlink else '无'}")
         else:
             self.record("C08", "查询文件信息 method=meta", False, self._brief(data))
@@ -418,8 +444,10 @@ class Probe:
         # 路径批量(file 端点, POST)
         code, data = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "filemetas"},
                                 {"target": json.dumps([self.sample_file]), "dlink": 1})
+        info = (data.get("info") or [{}])[0] if data.get("info") else {}
+        self.dlink = info.get("dlink")
         self.record("C09a", "filemetas(file 端点, target)", data.get("errno") == 0,
-                    self._brief(data))
+                    f"dlink={'有' if self.dlink else '无'} {self._brief(data)}")
         # fsids 批量(multimedia 端点, GET)
         if self.file_fsid:
             code, data = self._get(f"{PAN}/rest/2.0/xpan/multimedia",
@@ -455,10 +483,7 @@ class Probe:
         ok = data.get("errno") == 0
         if ok:
             self.sample_file = renamed
-            self.check_delete_file()
-            self.record("C11", "文件管理 rename", True, self._brief(data))
-        else:
-            self.record("C11", "文件管理 rename", False, self._brief(data))
+        self.record("C11", "文件管理 rename", ok, self._brief(data))
 
     def check_delete_file(self) -> None:
         code, data = self._post(
@@ -484,11 +509,12 @@ class Probe:
             return
         sep = "&" if "?" in dlink else "?"
         resp = self.client.get(f"{dlink}{sep}access_token={self.token}")
-        ok = resp.status_code == 200 and len(resp.content) > 0
-        detail = f"HTTP {resp.status_code} 字节={len(resp.content)}"
-        if ok:
-            detail += f" md5={hashlib.md5(resp.content).hexdigest()}"
-        self.record("C14", "完整下载与 md5", ok, detail)
+        content = resp.content
+        same = bool(self.payload) and content == self.payload
+        ok = resp.status_code == 200 and len(content) == len(self.payload)
+        detail = f"HTTP {resp.status_code} 字节={len(content)}/{len(self.payload)}"
+        detail += " 内容一致" if same else " 内容不一致"
+        self.record("C14", "完整下载与内容比对", ok and same, detail)
 
     def check_rapid_upload(self) -> None:
         if not self.work_dir:
@@ -507,7 +533,7 @@ class Probe:
             data = resp.json()
         except ValueError:
             data = {"_raw": resp.text[:200]}
-        ok = data.get("errno") == 0
+        ok = self._ok(data, "fs_id")
         self.record("C15", "单步上传 pcs/file", ok,
                     f"fs_id={data.get('fs_id')}" if ok else str(data)[:160])
         if ok:
@@ -525,12 +551,28 @@ class Probe:
             self.record("C16", "下载源接口 method=download", None,
                         "需要 BD_APP_ID 与用户 uk, 未测试")
             return
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/file",
-                               {"method": "download", "app_id": app_id,
-                                "user_id": self.uk, "path": self.sample_file,
-                                "check_blue": 1, "esl": 1})
-        self.record("C16", "下载源接口 method=download", data.get("errno") == 0,
-                    self._brief(data))
+        params = {"method": "download", "access_token": self.token,
+                  "app_id": app_id, "user_id": self.uk, "path": self.sample_file,
+                  "check_blue": 1, "esl": 1}
+        resp = self.client.get(f"{PAN}/rest/2.0/xpan/file", params=params)
+        ctype = resp.headers.get("content-type", "")
+        if resp.status_code == 200 and "json" not in ctype:
+            matched = resp.content == self.payload
+            self.record("C16a", "下载源接口 method=download", matched,
+                        f"HTTP 200 直接返回文件 字节={len(resp.content)} "
+                        f"内容一致={matched}")
+        else:
+            try:
+                detail = self._brief(resp.json())
+            except ValueError:
+                detail = resp.text[:120]
+            self.record("C16a", "下载源接口 method=download", False,
+                        f"HTTP {resp.status_code} {detail}")
+            return
+        ranged = self.client.get(f"{PAN}/rest/2.0/xpan/file", params=params,
+                                 headers={"Range": "bytes=0-99"})
+        self.record("C16b", "method=download + Range", ranged.status_code == 206,
+                    f"HTTP {ranged.status_code} 长度={len(ranged.content)}")
 
     def check_cleanup_dir(self) -> None:
         if not self.work_dir:
@@ -547,18 +589,19 @@ class Probe:
         try:
             self.check_uinfo()
             self.check_quota()
-            self.check_app_dir_list()
             self.check_root_list()
+            self.check_mkdir()          # 先建目录, 保证后续列表类接口有目标
+            self.check_app_dir_list()
             self.check_listall()
-            self.check_mkdir()
             self.check_upload()
-            dlink = self.check_meta()
+            self.check_meta()
             self.check_filemetas()
             self.check_search()
-            self.check_dlink_range(dlink)
-            self.check_download(dlink)
+            self.check_dlink_range(self.dlink)
+            self.check_download(self.dlink)
             self.check_download_api()
             self.check_rename()
+            self.check_delete_file()
             self.check_rapid_upload()
             self.check_cleanup_dir()
         finally:

@@ -8,6 +8,7 @@
 > - **DOC**：仅依据官方文档核实，未用真实应用与账号实测。
 > - **DOC+**：文档核实，且文档本身给出了完整请求/响应示例。
 > - **TBD**：文档未说明或存在歧义，需真实账号验证后才能定论。
+> - **实测**：已用真实应用与账号调用验证，结论以实测为准（2026-11-15，明细见 `docs/phase0-results.md`）。
 
 ---
 
@@ -19,7 +20,9 @@
 | 鉴权方式 | 一律 OAuth 2.0，`access_token` 作为 query 参数传递 |
 | 路径编码 | 中文或特殊字符路径必须 URL Encode 后再拼入 query/body |
 | 响应外壳 | 多数接口返回 `{"errno": 0, "errmsg": "succ", "request_id": ..., ...}`，业务错误看 `errno` 而非 HTTP 状态码 |
-| 应用目录 | 第三方应用只能操作 `/apps/{appname}`（硬件应用展示为 `/我的硬件数据/{appname}`，软件应用为 `/我的应用数据/{appname}`） |
+| 应用目录 | 第三方应用默认只能操作 `/apps/{appname}`（硬件应用展示为 `/我的硬件数据/{appname}`，软件应用为 `/我的应用数据/{appname}`）；实测本应用可读根目录，见 §9.2 |
+| 响应压缩 | 需显式发送 `Accept-Encoding: identity`：部分 pcs 节点返回的 gzip 头与实际内容不符，`httpx` 会抛 `DecodingError`（实测） |
+| `md5` 语义 | `list`、`meta`、`create` 返回的 `md5` 是**非十六进制**的云端哈希（含 `g-z` 字符），不能与本地 MD5 比对；真实分片 MD5 只在 `block_list` 中（实测） |
 
 ---
 
@@ -279,7 +282,13 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 
 响应 `list[]` 关键字段：`fs_id`、`path`、`parent_path`、`filename`、`server_filename`、`isdir`、`size`、`md5`（文件内容 MD5，**可用于校验和秒传**）、`real_category`、`server_ctime`、`server_mtime`、`local_ctime`、`local_mtime`、`block_list`（按 4 MB 分片的 MD5 列表）、`isdelete`、`share`、`privacy`、`oper_id`、`owner_id`、`user_id`，以及 **`dlink`（dlink=1 时返回，8 小时有效）**。
 
-注意：`list` 接口的 `md5` 是云端哈希，`meta` 的 `md5` 是真实 MD5，二者不可混用。状态：DOC+（`meta` 与 `filemetas` 并存，实现期需实测确认哪条线路可用）。
+**实测修正（2026-11-15）：**
+
+- `method=meta` 传 `dlink=1` **不会返回 `dlink`**，返回体中也没有该字段；文档的这一条与实测不符。
+- 取下载直链必须用 **`POST /rest/2.0/xpan/file?method=filemetas` + `target=[路径]` + `dlink=1`**，`info[0].dlink` 才是直链。
+- `method=filemetas` 走 `multimedia` 端点时只认 `fsids`，传 `path` 返回空 `list`。
+- `meta` 返回的 `block_list[0]` 与本地计算的文件 MD5 一致，可作完整性校验；`md5` 字段不可用于比对。
+- 三种形态均可用，但「路径取元信息 + 取直链」应固定用 `filemetas(target)`。状态：**实测**。
 
 ### 4.4 关键词搜索 `search`
 
@@ -406,8 +415,14 @@ create（合并分片生成文件）
 | Method / URL | `POST https://{UPLOAD_HOST}/rest/2.0/pcs/file?method=upload` |
 
 参数：`access_token`、`path`(M)、`ondup`(O：`fail`/`overwrite`/`newcopy`)、`file`(M)。
-响应：`errno`、`path`、`size`、`ctime`、`mtime`、`md5`、`fs_id`。
-错误码：`31024`、`31061` 已存在、`31064` 路径错误。状态：DOC+。
+响应：`path`、`size`、`ctime`、`mtime`、`md5`、`fs_id`，**成功时不返回 `errno`**。
+错误码：`31024`、`31061` 已存在、`31064` 路径错误。
+
+**实测修正（2026-11-15）：**
+
+- 单步上传**不需要**先调 `locateupload`，直接用 `https://d.pcs.baidu.com/rest/2.0/pcs/file?method=upload` 即可。
+- 用 `pan.baidu.com` 作为 host 会返回 **HTTP 403「页面不存在」**（HTML，非 JSON），必须用 `*.pcs.baidu.com`。
+- 成功响应没有 `errno` 字段，判断成功应看 `fs_id` 是否存在。状态：**实测**。
 
 ### 6.7 上传限制矩阵
 
@@ -446,15 +461,31 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 
 参数：`access_token`(M)、`app_id`(M)、`user_id`(M)、`path`(M)、`check_blue`(M，固定 1)、`esl`(M，固定 1)；可选 `channel`、`clienttyp`、`version`、`logid`、`devuid`、`cuid`、`rand`、`bid`、`time`、`rt`(默认 `pr`)、`device_type`、`version_app`、`region`。
 
-> 注意：该源接口参数较重（需要 `app_id`、`user_id`），而下载文档自身又说 dlink 来自 `meta?dlink=1`。两条线路需实测选择，**TBD**。
+**实测修正（2026-11-15）：**
 
-### 7.3 dlink 下载
+- 该接口**直接返回文件二进制**（`Content-Type: application/octet-stream`），不是 JSON 信封；按 JSON 解析会失败。
+- `app_id` 传控制台的 AppID、`user_id` 传 `uinfo` 返回的 `uk` 即可。
+- **支持 `Range`**：带 `Range: bytes=0-99` 返回 HTTP **206**，长度与请求范围一致。
+- 因此存在两条可行下载路线：① 本接口直取字节流；② `filemetas` 取 `dlink` 再 GET。前者无需管理 8 小时有效期，实现更简单；后者是文档推荐路径。状态：**实测**。
+
+### 7.3 dlink 下载（实测可用）
 
 - 必须拼 `&access_token=<TOKEN>`，并带 `User-Agent: pan.baidu.com`。
 - **有效期 8 小时**，过期返回 `31360`，需重新取 dlink。
 - 可能返回 302，客户端需跟随跳转并保留鉴权参数。
 - 支持 `Range`：`bytes=0-499`、`bytes=500-`、`bytes=-500` 等，可用于断点续传。
 - 浏览器直链下载不支持 > 50 MB 的文件（对 CLI 无影响，但对文档说明有意义）。
+
+### 7.4 两条下载路线对比（实测）
+
+| 维度 | `method=download` 源接口 | `filemetas` + dlink |
+|---|---|---|
+| 返回内容 | 直接返回文件字节流 | 先拿链接，再二次 GET |
+| 额外参数 | 需要 `app_id` + `user_id` | 只需 `path` |
+| 有效期 | 每次请求即时鉴权，无链接过期问题 | 8 小时，过期需重取 |
+| Range 支持 | 实测 206 | 实测 206 |
+| 适用 | 服务端已知 `uk` 的固定应用 | 需要把链接交付给第三方或前端 |
+| 结论 | **本项目首选** | 作为备选实现 |
 
 下载相关错误码：`20011` 路径超范围、`31045` token 校验失败、`31362` 签名错误（dlink 被截断）、`31326` 防盗链、`31360` 链接过期。
 
@@ -534,41 +565,57 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 
 ### 9.2 关键约束（必须落到设计里）
 
-1. **目录边界**：所有文件操作只能在 `/apps/{appname}`（或用户通过快速授权追加的目录）内。ARCHITECTURE 中的 `files list /`、`download file "/Backup/test.zip"` 这类示例命令**在当前权限模型下不可行**，CLI 路径语义需重新设计。
+1. **目录边界**：默认只有 `/apps/{appname}`。**实测本应用可读根目录**（`method=list` 传 `dir=/` 返回成功），说明它未被 2026-06-03 的目录限制条款覆盖；但 2026-06-03 之后创建的应用会被限制，CLI 不能把「可访问全盘」当作通用前提。建议：默认以应用目录为锚点，通过配置开关放开任意路径。
 2. **上传权限需单独申请**，未审核应用仅有 10 用户 / 10 次每小时。
-3. **上传域名动态获取**，不能写死 `pan.baidu.com` 或 `pcs.baidu.com`。
-4. **两套授权体系并存**：旧 `openapi.baidu.com/oauth/2.0/*`（scope=`basic,netdisk`）与新 `pan.baidu.com/union/oauth/*`（scope=`nd_open_read,nd_open_write`，带 `authorized_paths`）。需明确本项目采用哪一套，不建议混用。
-5. **两套响应外壳**：多数接口 `errno/errmsg`，`iotqueryuinfo` 用 `error_code/error_msg`，快速授权用 `{errno, data:{...}}`。
-6. **`md5` 语义不同**：`list` 的 `md5` 是云端哈希，`meta` 的 `md5` 是真实 MD5。
-7. **dlink 8 小时有效期** → 下载任务必须支持中途重新取链。
+3. **上传必须用 pcs 域名**：单步上传实测 `https://d.pcs.baidu.com/...` 可用，`pan.baidu.com` 返回 403。
+4. **两套授权体系并存**：旧 `openapi.baidu.com/oauth/2.0/*`（scope=`basic,netdisk`）与新 `pan.baidu.com/union/oauth/*`（scope=`nd_open_read,nd_open_write`，带 `authorized_paths`）。本项目实测走的是旧体系，目前够用；两套不要混用。
+5. **三套响应外壳**：多数接口 `errno/errmsg`，`iotqueryuinfo` 用 `error_code/error_msg`，部分成功响应**完全没有 `errno`**（`meta`、`pcs/file` 单步上传），快速授权用 `{errno, data:{...}}`。成功判定不能只写 `errno == 0`。
+6. **`md5` 不是标准 MD5**：所有接口返回的 `md5` 都是含 `g-z` 的非十六进制串，不能与本地 MD5 比对；校验请用 `block_list` 或下载后比字节。
+7. **dlink 8 小时有效期**；若改用 `method=download` 直取字节流则无此问题。
 8. **`listall` 分页用 cursor**，不能自增 start。
+9. **响应压缩**：必须发送 `Accept-Encoding: identity`，否则部分 pcs 节点会因错误的 gzip 头导致解码失败。
 
 ### 9.3 阶段门槛判断
 
-核心上传与下载能力**均已确认存在且文档完整**，Phase 0 的门槛条件满足。真正的风险不在「有没有接口」，而在：
+核心上传与下载能力**均已实测通过**（22 项探测全部成功），Phase 0 的门槛条件已满足：
 
-- 应用能否拿到上传权限（需上线审核）；
-- 新应用是否只能操作 `/apps/{appname}`（几乎确定是，2026-06-03 后创建的都会受限）；
-- 快速授权（目录级）能否让应用访问用户自有目录（文档说可以，但需实测确认是否对所有应用类型开放）。
+- 上传权限已具备，三阶段上传与单步上传均成功；
+- 本应用未被 `/apps/{appname}` 限制覆盖，可读根目录；
+- 下载两条路线（`method=download` 直取、`filemetas` + dlink）均可用，且都支持 Range。
+
+仍待确认的只剩与账号/应用配置相关的边缘项，见 §10。
 
 ---
 
-## 10. 尚未核实 / 待实测清单
+## 10. 核实状态表
 
-| 项 | 说明 |
+2026-11-15 用真实应用（`/apps/autobp`，SVIP 账号）执行 `scripts/phase0_probe.py`，
+共 22 项探测通过、1 项信息性跳过、0 项失败，明细见 `docs/phase0-results.md`。
+
+| 项 | 原待核实内容 | 结论 |
+|---|---|---|
+| TBD-01 | 应用类型、用途与已获权限 | 已确认：应用已通过上线审核；其余控制台字段未逐项记录 |
+| TBD-02 | 是否被 2026-06-03 目录限制覆盖 | **未覆盖**：根目录 `list` 可读 |
+| TBD-03 | 快速授权是否开放、`authorized_paths` 形态 | 未测（本项目走旧授权体系，暂不需要） |
+| TBD-04 | `meta` / `filemetas` 哪条可用 | **三条均可用**；取 dlink 必须用 `filemetas(target)`，`meta` 不返回 dlink |
+| TBD-05 | `search` 的 `num` 上限与 `page` | 未测（按文档不传 `num`/`page`，默认行为可用） |
+| TBD-06 | 两条下载路线 | **两条均可用**，`method=download` 直取字节流更简单 |
+| TBD-07 | 实际分片大小与 1024 上限边界 | 未测（仅测了 < 4 MB 单分片路径） |
+| TBD-08 | 限流阈值与触发形态 | 未测（未触发限流） |
+| TBD-09 | dlink 过期 + Range | Range 已验证（两条路线均 206）；过期重取未测 |
+| TBD-10 | 语义搜索接口 | 未测 |
+| TBD-11 | 30 天 token 过期表现 | 未测（token 有效期 29 天，尚未到期） |
+| TBD-12 | `rtype` / `ondup` 一致性 | 部分验证：`create` 的 `rtype=3` 覆盖、`filemanager` 的 `ondup=fail` 均正常 |
+
+新增实测结论（文档未提及）：
+
+| 项 | 结论 |
 |---|---|
-| TBD-01 | 实际创建的应用类型、用途与已获权限（需在控制台确认并记录） |
-| TBD-02 | 应用是否被 2026-06-03 目录限制条款覆盖 |
-| TBD-03 | 快速授权是否对本应用开放，`authorized_paths` 实际返回形态 |
-| TBD-04 | `meta` 与 `filemetas`（file / multimedia 两个端点）哪条可用 |
-| TBD-05 | `search` 的 `num` 上限与 `page` 参数是否存在 |
-| TBD-06 | `method=download` 与 `meta?dlink=1` 两条下载取链线路的可选性 |
-| TBD-07 | 实际上传分片大小（按用户身份）与 1024 分片上限的边界行为 |
-| TBD-08 | 实际限流阈值与 20012/31034 的触发形态 |
-| TBD-09 | 断点续传：dlink 过期 + Range 组合的实际表现 |
-| TBD-10 | 语义搜索接口（`搜索文件（语义搜索）`）能力与权限 |
-| TBD-11 | 授权码模式 30 天 token 的实际过期表现与 20016/20017 差异 |
-| TBD-12 | 上传 `rtype` 与 `ondup` 在各接口间的一致性与优先级 |
+| X-01 | 云端 `md5` 非十六进制（含 `g-z`），不能与本地 MD5 比对；真实 MD5 在 `block_list` |
+| X-02 | `meta` 与单步上传的成功响应**没有 `errno` 字段** |
+| X-03 | 单步上传必须用 `*.pcs.baidu.com`，用 `pan.baidu.com` 返回 403 HTML |
+| X-04 | 需发送 `Accept-Encoding: identity`，否则部分节点 gzip 解码失败 |
+| X-05 | `method=download` 直接返回文件流并支持 Range，可绕开 dlink 时效 |
 
 ---
 
