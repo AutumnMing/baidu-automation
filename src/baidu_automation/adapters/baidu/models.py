@@ -1,0 +1,62 @@
+"""百度 API 响应模型.
+
+只声明业务需要的字段, 接口多返回的字段一律忽略, 避免接口演进导致解析失败.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class UserInfo(BaseModel):
+    """`method=uinfo` 响应."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    baidu_name: str = ""
+    netdisk_name: str = ""
+    avatar_url: str = ""
+    vip_type: int = 0
+    uk: int = 0
+
+    @property
+    def is_svip(self) -> bool:
+        return self.vip_type == 2
+
+
+class Quota(BaseModel):
+    """`api/quota` 响应, 单位均为字节."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    total: int = 0
+    used: int = 0
+    free: int = 0
+    expire: bool = False
+
+    @property
+    def used_ratio(self) -> float:
+        return self.used / self.total if self.total else 0.0
+
+
+class FileEntry(BaseModel):
+    """文件或目录条目, 兼容 list / listall / meta 的字段子集."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    fs_id: int | None = None
+    path: str = ""
+    server_filename: str = ""
+    size: int = 0
+    isdir: int = 0
+    category: int = 6
+    md5: str | None = None
+    server_ctime: int = 0
+    server_mtime: int = 0
+    parent_path: str | None = None
+    dlink: str | None = None
+    block_list: list[str] = Field(default_factory=list)
+
+    @property
+    def is_dir(self) -> bool:
+        return self.isdir == 1

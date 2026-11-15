@@ -187,7 +187,8 @@ baidu-automation/
 | 文件 | 职责 |
 |---|---|
 | `__init__.py` | 暴露适配层公共类 |
-| `client.py` | 百度网盘客户端入口；组合认证、文件 API 和传输能力；管理 HTTP 会话生命周期 |
+| `client.py` | 百度网盘客户端入口；组装传输层、认证状态与各 API 封装 |
+| `transport.py` | HTTP 会话、重试退避、统一响应解析与错误分类 |
 | `auth.py` | OAuth 授权辅助流程、Token 注入、刷新协作等底层认证适配 |
 | `models.py` | 百度 API 原始请求与响应模型，或适配层内部数据模型 |
 | `upload.py` | 上传协议执行：预创建、上传域名获取、分片上传、完成提交、单步上传 |
@@ -197,25 +198,14 @@ baidu-automation/
 建议 `client.py` 提供统一入口，例如：
 
 ``` python
-class BaiduClient:
-    def __init__(self, config, token_store):
-        ...
-
-    def auth(self):
-        ...
-
-    def user(self):
-        ...
-
-    def files(self):
-        ...
-
-    def upload(self):
-        ...
-
-    def download(self):
-        ...
+client = BaiduClient(settings, access_token=token)
+client.user.uinfo()          # api/user.py
+client.files.list_dir("/apps/autobp")   # api/files.py
+client.close()
 ```
+
+`BaiduClient` 暴露 `auth`、`transport`、`user`、`files` 四个属性；
+上传与下载适配器在 Phase 4 / Phase 5 接入后追加 `upload`、`download`。
 
 `client.py` 负责组装和协调，不应堆积所有接口请求或业务流程。
 
@@ -226,6 +216,7 @@ class BaiduClient:
 
 | 文件 | 职责 |
 |---|---|
+| `base.py` | `BaseAPI`：统一注入认证参数，供各接口封装复用 |
 | `auth.py` | 授权码交换、Token 刷新等官方认证接口（以实际授权方案为准） |
 | `user.py` | 用户信息、账号信息、容量查询 |
 | `files.py` | 文件列表、搜索、详情、删除、移动、复制、重命名、目录创建等 |
@@ -250,6 +241,8 @@ class FileAPI:
     def delete(self, paths: list[str]):
         ...
 ```
+
+> 当前进度：`FilesAPI` 已实现 `list_dir` 与 `meta`，其余方法在 Phase 3 补齐。
 
 职责边界：
 
@@ -600,15 +593,15 @@ API 验证结果，因此本计划不预设固定日历工期。
 
 **目标：** 建立可独立测试的 HTTP/API 客户端。
 
-| 编号 | 任务 |
-|---|---|
-| T02-01 | 实现 HTTP Client |
-| T02-02 | 实现请求认证机制 |
-| T02-03 | 实现统一响应解析 |
-| T02-04 | 实现官方错误码处理 |
-| T02-05 | 实现超时和有条件的重试 |
-| T02-06 | 实现 API Models |
-| T02-07 | 实现 `BaiduClient` |
+| 编号 | 任务 | 状态 |
+|---|---|---|
+| T02-01 | 实现 HTTP Client | 已完成（`transport.py`，httpx 会话） |
+| T02-02 | 实现请求认证机制 | 已完成（`TokenAuth` 持有令牌，`BaseAPI` 统一注入） |
+| T02-03 | 实现统一响应解析 | 已完成（`parse_payload` 兼容三种外壳） |
+| T02-04 | 实现官方错误码处理 | 已完成（`ErrorCode` + `describe_error`） |
+| T02-05 | 实现超时和有条件的重试 | 已完成（指数退避，仅重试网络异常与 5xx/429） |
+| T02-06 | 实现 API Models | 已完成（`UserInfo` / `Quota` / `FileEntry`） |
+| T02-07 | 实现 `BaiduClient` | 已完成（组装 user / files） |
 **阶段验收：**
 
 -   可以通过 Python 原生 HTTP 请求调用已获授权的官方接口。

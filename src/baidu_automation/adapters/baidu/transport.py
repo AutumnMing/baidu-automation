@@ -1,0 +1,206 @@
+"""HTTP 传输层: 会话管理、重试与统一响应解析.
+
+设计要点:
+- 所有请求都带 User-Agent 与 Accept-Encoding: identity(实测必需, 见 Phase 0 结论).
+- 网络错误抛 NetworkError, HTTP 状态异常抛 HTTPError, 业务错误码抛 APIError,
+  上层据此区分处理.
+- 日志只输出脱敏后的参数, access_token 不会进入日志.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import httpx
+
+from baidu_automation.core.constants import API_TIMEOUT, SENSITIVE_KEYS, USER_AGENT
+from baidu_automation.core.enums import describe_error
+from baidu_automation.core.exceptions import (
+    APIError,
+    AuthenticationError,
+    HTTPError,
+    NetworkError,
+)
+from baidu_automation.core.logging import get_logger
+
+logger = get_logger()
+
+DEFAULT_HEADERS = {
+    "User-Agent": USER_AGENT,
+    # 实测: 部分 pcs 节点返回的 gzip 头与实际内容不符, 必须禁用压缩
+    "Accept-Encoding": "identity",
+}
+
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+
+_MASK = "***"
+
+
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _request_id(payload: dict[str, Any]) -> str | None:
+    raw = payload.get("request_id")
+    return str(raw) if raw is not None else None
+
+
+def parse_payload(payload: Any) -> dict[str, Any]:
+    """按三种响应外壳解析业务结果, 失败时抛出对应异常.
+
+    - `errno`(多数接口)
+    - `error_code`(设备类接口)
+    - `error`(OAuth 接口)
+    - 以上都没有: 视为成功(实测 meta 与单步上传成功时不返回 errno)
+    """
+    if not isinstance(payload, dict):
+        raise APIError("接口响应不是 JSON 对象", detail=type(payload).__name__)
+
+    if "errno" in payload:
+        errno = _as_int(payload["errno"])
+        if errno is None:
+            raise APIError("接口返回了无法解析的 errno", detail=str(payload["errno"]))
+        if errno != 0:
+            raise APIError(
+                f"接口返回错误码 {errno}: {describe_error(errno)}",
+                errno=errno,
+                request_id=_request_id(payload),
+            )
+        return payload
+
+    if "error_code" in payload:
+        code = _as_int(payload["error_code"])
+        if code is None:
+            raise APIError("接口返回了无法解析的 error_code", detail=str(payload["error_code"]))
+        if code != 0:
+            raise APIError(
+                f"接口返回错误码 {code}: {describe_error(code)}",
+                errno=code,
+                request_id=_request_id(payload),
+            )
+        return payload
+
+    if "error" in payload:
+        description = payload.get("error_description") or payload["error"]
+        raise AuthenticationError(str(description), detail=str(payload["error"]))
+
+    return payload
+
+
+class HttpTransport:
+    """httpx 会话封装, 负责重试与响应解析."""
+
+    def __init__(
+        self,
+        *,
+        timeout: float = API_TIMEOUT,
+        max_attempts: int = 3,
+        backoff: float = 0.5,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self._owns_client = client is None
+        self._client = client or httpx.Client(
+            headers=DEFAULT_HEADERS,
+            timeout=timeout,
+            follow_redirects=True,
+        )
+        self._max_attempts = max(1, max_attempts)
+        self._backoff = max(0.0, backoff)
+
+    # --- 生命周期
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> HttpTransport:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    # --- 请求
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        """发送请求, 对网络异常与 5xx/429 做有限次重试."""
+        last_error: Exception | None = None
+        for attempt in range(1, self._max_attempts + 1):
+            logger.debug("HTTP {} {} params={}", method, url, _safe_params(params))
+            try:
+                response = self._client.request(
+                    method, url, params=params, data=data, headers=headers
+                )
+            except httpx.TimeoutException as exc:
+                last_error = NetworkError(f"请求超时: {method} {url}", detail=str(exc))
+            except httpx.TransportError as exc:
+                last_error = NetworkError(f"网络请求失败: {method} {url}", detail=str(exc))
+            else:
+                if response.status_code in RETRY_STATUS and attempt < self._max_attempts:
+                    last_error = HTTPError(
+                        f"服务端返回 {response.status_code}",
+                        status_code=response.status_code,
+                        body=response.text[:200],
+                    )
+                elif response.status_code >= 400:
+                    raise HTTPError(
+                        f"HTTP 请求失败: {response.status_code}",
+                        status_code=response.status_code,
+                        body=response.text[:200],
+                        detail=f"{method} {url}",
+                    )
+                else:
+                    return response
+
+            if attempt < self._max_attempts:
+                self._sleep(attempt)
+
+        assert last_error is not None
+        raise last_error
+
+    def get_json(self, url: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._parse_json(self.request("GET", url, params=params))
+
+    def post_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return self._parse_json(self.request("POST", url, params=params, data=data))
+
+    # --- 内部
+
+    def _parse_json(self, response: httpx.Response) -> dict[str, Any]:
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise APIError(
+                "接口响应不是合法 JSON",
+                detail=response.text[:200],
+            ) from exc
+        return parse_payload(payload)
+
+    def _sleep(self, attempt: int) -> None:
+        delay = self._backoff * (2 ** (attempt - 1))
+        if delay > 0:
+            time.sleep(delay)
+
+
+def _safe_params(params: dict[str, Any] | None) -> dict[str, Any]:
+    """打印前遮蔽敏感参数."""
+    if not params:
+        return {}
+    return {key: (_MASK if key in SENSITIVE_KEYS else value) for key, value in params.items()}

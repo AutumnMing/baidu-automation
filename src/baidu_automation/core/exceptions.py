@@ -71,3 +71,36 @@ class TaskError(BaiduAutomationError):
     """任务状态或任务操作非法."""
 
     exit_code = 7
+
+
+class NetworkError(BaiduAutomationError):
+    """网络层失败: 连接失败、超时、DNS 解析错误等."""
+
+    exit_code = 8
+
+    def __init__(self, message: str, *, detail: str | None = None) -> None:
+        super().__init__(message, detail=detail)
+        self.retryable = True
+
+
+class HTTPError(BaiduAutomationError):
+    """HTTP 状态码异常(4xx/5xx)."""
+
+    exit_code = 9
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        body: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        super().__init__(message, detail=detail)
+        self.status_code = status_code
+        self.body = body
+
+    @property
+    def retryable(self) -> bool:
+        """5xx 与 429 可重试, 其余 4xx 视为客户端错误."""
+        return self.status_code is not None and (self.status_code >= 500 or self.status_code == 429)
