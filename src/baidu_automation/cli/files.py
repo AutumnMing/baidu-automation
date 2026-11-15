@@ -7,6 +7,7 @@ import typer
 from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.cli.deps import build_client, current_settings, format_bytes
 from baidu_automation.core.config import Settings
+from baidu_automation.core.exceptions import APIError
 
 files_app = typer.Typer(help="文件列表、搜索与管理", no_args_is_help=True)
 
@@ -37,7 +38,15 @@ def list_cmd(
     settings = current_settings(ctx)
     target = _default_path(settings, path)
     with build_client(settings) as client:
-        entries = client.files.list_dir(target, order=order, desc=int(desc), limit=limit)
+        try:
+            entries = client.files.list_dir(target, order=order, desc=int(desc), limit=limit)
+        except APIError as exc:
+            # 新账号首次使用应用时目录还不存在, 这不是错误
+            if exc.errno == -9 and target == settings.app_dir:
+                typer.echo(f"应用目录 {target} 尚未创建, 首次上传时会自动生成")
+                typer.echo(f"如需立即创建: bd files mkdir {target}")
+                return
+            raise
     _print_entries(entries)
 
 
