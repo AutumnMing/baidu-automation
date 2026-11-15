@@ -7,6 +7,7 @@ import time
 from typer.testing import CliRunner
 
 from baidu_automation.cli.app import app
+from baidu_automation.cli.auth import build_authorize_url
 from baidu_automation.storage.token_store import TokenData, TokenStore
 
 runner = CliRunner()
@@ -39,7 +40,7 @@ def test_status_logged_in(tmp_path, monkeypatch):
             access_token="a",
             refresh_token="r",
             scope="basic netdisk",
-            expires_at=int(time.time()) + 10 * 86400,
+            expires_at=int(time.time()) + 10 * 86400 + 3600,
         )
     )
     result = runner.invoke(app, ["auth", "status"])
@@ -58,6 +59,19 @@ def test_logout_removes_token_file(tmp_path, monkeypatch):
     result = runner.invoke(app, ["auth", "logout"])
     assert result.exit_code == 0
     assert store.exists() is False
+
+
+def test_authorize_url_forces_login_by_default():
+    url = build_authorize_url("ak-1")
+    assert "response_type=code" in url
+    assert "redirect_uri=oob" in url
+    assert "scope=basic,netdisk" in url
+    assert "force_login=1" in url
+
+
+def test_authorize_url_can_disable_force_login():
+    url = build_authorize_url("ak-1", force_login=False)
+    assert "force_login=1" not in url
 
 
 def test_commands_are_registered():

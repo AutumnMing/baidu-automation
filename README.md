@@ -59,6 +59,19 @@ bd auth status
 bd auth logout
 ```
 
+**多账号**：设备码授权会沿用浏览器当前登录的百度账号。要指定授权哪个账号，改用授权码模式
+——它会加 `force_login=1`，强制在授权页输入账号密码：
+
+```bash
+bd auth login --code
+```
+
+```bash
+bd auth status --remote
+```
+
+`--remote` 会联网查询当前令牌对应的账号名，用来确认授权的是不是目标账号。
+
 账号与容量：
 
 ```bash
