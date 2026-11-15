@@ -52,12 +52,7 @@ class UploadService:
         if not path.is_file():
             raise ConfigError("不是普通文件", detail=str(path))
 
-        directory = remote_dir or self._default_dir()
-        if not directory.startswith("/"):
-            raise ConfigError("远端目录必须是绝对路径", detail=directory)
-
-        filename = name or path.name
-        remote_path = f"{directory.rstrip('/')}/{filename}"
+        remote_path = self.target_path(path, remote_dir, name)
 
         return self._client.upload.upload_file(
             path,
@@ -66,6 +61,19 @@ class UploadService:
             rtype=3 if overwrite else 1,
             progress=progress,
         )
+
+    def target_path(
+        self,
+        local_path: str | Path,
+        remote_dir: str | None = None,
+        name: str | None = None,
+    ) -> str:
+        """计算上传后的远端绝对路径."""
+        directory = remote_dir or self._default_dir()
+        if not directory.startswith("/"):
+            raise ConfigError("远端目录必须是绝对路径", detail=directory)
+        filename = name or Path(local_path).name
+        return f"{directory.rstrip('/')}/{filename}"
 
     def _default_dir(self) -> str:
         app_dir = self._client.settings.app_dir

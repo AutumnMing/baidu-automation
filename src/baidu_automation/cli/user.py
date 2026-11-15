@@ -4,17 +4,29 @@ from __future__ import annotations
 
 import typer
 
-from baidu_automation.cli.deps import build_client, current_settings, format_bytes
+from baidu_automation.cli.deps import (
+    build_client,
+    current_settings,
+    emit_json,
+    format_bytes,
+)
 
 user_app = typer.Typer(help="用户信息与网盘容量", no_args_is_help=True)
 
 
 @user_app.command("info")
-def info(ctx: typer.Context) -> None:
+def info(
+    ctx: typer.Context,
+    json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+) -> None:
     """查询账号信息."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
         user = client.user.uinfo()
+
+    if json_out:
+        emit_json(user.model_dump())
+        return
 
     typer.echo(f"百度账号  : {user.baidu_name}")
     typer.echo(f"网盘账号  : {user.netdisk_name}")
@@ -23,11 +35,18 @@ def info(ctx: typer.Context) -> None:
 
 
 @user_app.command("quota")
-def quota(ctx: typer.Context) -> None:
+def quota(
+    ctx: typer.Context,
+    json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+) -> None:
     """查询网盘容量."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
         data = client.user.quota()
+
+    if json_out:
+        emit_json({**data.model_dump(), "used_percent": round(data.used_ratio * 100, 2)})
+        return
 
     typer.echo(f"总容量  : {format_bytes(data.total)}")
     typer.echo(f"已使用  : {format_bytes(data.used)} ({data.used_ratio:.1%})")

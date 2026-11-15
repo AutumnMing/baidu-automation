@@ -148,6 +148,43 @@ bd download dir /apps/autobp/photos --local D:\photos
 bd download file /apps/autobp/a.zip --local D:\Downloads --no-resume
 ```
 
+任务管理（每次上传/下载都会落一条记录到 SQLite）：
+
+```bash
+bd task list
+```
+
+```bash
+bd task show 3
+```
+
+```bash
+bd task cancel 3
+```
+
+```bash
+bd task resume 3
+```
+
+进程异常退出后，下次执行传输或 `bd task resume` 会把中断的任务标为 `PAUSED`。
+下载任务支持从已下载部分继续；上传任务会重新上传（官方协议不保留上传会话）。
+
+批量传输默认并发 4，可用 `--concurrency` 或配置项 `max_concurrency` 调整：
+
+```bash
+bd upload dir D:\data\photos --concurrency 8
+```
+
+所有主要命令支持 `--json`，便于脚本处理：
+
+```bash
+bd files list /apps/autobp --json
+```
+
+```bash
+bd task list --json
+```
+
 配置与版本：
 
 ```bash
@@ -171,6 +208,28 @@ bd version
 ```bash
 .venv/Scripts/python.exe -m mypy
 ```
+
+集成测试会使用真实账号（未登录自动跳过）：
+
+```bash
+.venv/Scripts/python.exe -m pytest tests/integration -q -m integration
+```
+
+## 故障排查
+
+| 现象 | 原因与处理 |
+|---|---|
+| 错误: 尚未登录 | 先执行 `bd auth login`；多账号用 `bd auth login --code` |
+| errno 20016 / 20017 | 令牌过期或失效，重新登录 |
+| errno 20012 | 触发限流，降低 `--concurrency` 或稍后重试 |
+| errno 20013 | 应用没有该接口权限，需在开放平台重新申请 |
+| errno -10 | 网盘容量不足 |
+| errno 31024 | 应用未开通上传权限 |
+| errno 31064 | 上传路径错误，需位于 `/apps/{appname}` 下 |
+| errno 31360 | 下载链接过期（dlink 8 小时），重新执行即可 |
+| 应用目录不存在 | 首次上传时自动创建；`files list` 会回落到根目录 |
+| 令牌文件损坏 | 删除 `%LOCALAPPDATA%\baidu-automation\token.dat` 后重新登录 |
+| 任务一直 PAUSED | 上次进程中断，执行 `bd task resume <id>` |
 
 ## 文档
 

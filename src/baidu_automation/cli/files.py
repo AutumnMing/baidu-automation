@@ -5,7 +5,12 @@ from __future__ import annotations
 import typer
 
 from baidu_automation.adapters.baidu.models import FileEntry
-from baidu_automation.cli.deps import build_client, current_settings, format_bytes
+from baidu_automation.cli.deps import (
+    build_client,
+    current_settings,
+    emit_json,
+    format_bytes,
+)
 from baidu_automation.core.config import Settings
 from baidu_automation.core.exceptions import APIError
 
@@ -33,6 +38,7 @@ def list_cmd(
     limit: int = typer.Option(100, "--limit", "-l", help="返回条数上限"),
     order: str = typer.Option("time", "--order", help="排序字段: time / name / size"),
     desc: bool = typer.Option(True, "--desc/--asc", help="是否降序"),
+    json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """列出目录内容."""
     settings = current_settings(ctx)
@@ -47,6 +53,9 @@ def list_cmd(
                 entries = client.files.list_dir("/", order=order, desc=int(desc), limit=limit)
             else:
                 raise
+    if json_out:
+        emit_json([entry.model_dump() for entry in entries])
+        return
     _print_entries(entries)
 
 

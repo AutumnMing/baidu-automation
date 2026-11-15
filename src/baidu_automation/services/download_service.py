@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 
 from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.adapters.baidu.download import DownloadResult
+from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.adapters.baidu.progress import DownloadProgressCallback
 from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 
@@ -30,22 +31,26 @@ class DownloadService:
         if not remote_path.startswith("/"):
             raise ConfigError("远端路径必须是绝对路径", detail=remote_path)
 
-        directory = Path(local_dir).expanduser() if local_dir else Path.cwd()
-        filename = name or PurePosixPath(remote_path).name
-        if not filename:
-            raise ConfigError("无法从远端路径推断文件名, 请用 --name 指定", detail=remote_path)
+        local_path = self.local_path(remote_path, local_dir, name)
 
         app_id = self._client.settings.app_id
         user_id = self._resolve_user_id() if app_id else None
 
         return self._client.download.download(
             remote_path,
-            directory / filename,
+            local_path,
             app_id=app_id,
             user_id=user_id,
             resume=resume,
             progress=progress,
         )
+
+    def list_files(self, remote_dir: str) -> list[FileEntry]:
+        """递归列出目录下的文件(不含子目录)."""
+        if not remote_dir.startswith("/"):
+            raise ConfigError("远端路径必须是绝对路径", detail=remote_dir)
+        entries = self._client.files.list_all(remote_dir, recursion=1)
+        return [entry for entry in entries if not entry.is_dir and entry.path]
 
     def download_dir(
         self,
@@ -81,6 +86,19 @@ class DownloadService:
                 )
             )
         return results
+
+    @staticmethod
+    def local_path(
+        remote_path: str,
+        local_dir: str | Path | None = None,
+        name: str | None = None,
+    ) -> Path:
+        """计算本地落盘路径."""
+        directory = Path(local_dir).expanduser() if local_dir else Path.cwd()
+        filename = name or PurePosixPath(remote_path).name
+        if not filename:
+            raise ConfigError("无法从远端路径推断文件名, 请用 --name 指定", detail=remote_path)
+        return directory / filename
 
     def _resolve_user_id(self) -> int | None:
         """method=download 需要 user_id; 查询失败时回落到 dlink 路线."""

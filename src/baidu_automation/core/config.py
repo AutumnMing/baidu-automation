@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     request_timeout: float = 30.0
     retry_attempts: int = 3
+    max_concurrency: int = 4
     allow_arbitrary_path: bool = False
     user_config_dir: Path = Field(
         default_factory=lambda: Path(_user_config_dir(APP_NAME, appauthor=False))

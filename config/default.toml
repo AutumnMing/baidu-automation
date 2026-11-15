@@ -10,6 +10,9 @@ request_timeout = 30.0
 # 网络类失败的默认重试次数
 retry_attempts = 3
 
+# 批量上传下载的并发任务数上限
+max_concurrency = 4
+
 # 是否允许访问 /apps/{app_name} 之外的网盘路径
 # 默认 false: 与开放平台默认目录权限保持一致
 allow_arbitrary_path = false

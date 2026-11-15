@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from typer.testing import CliRunner
 
 from baidu_automation.adapters.baidu.download import DownloadResult
+from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.cli.app import app
+from baidu_automation.storage.task_store import TaskStore
+from baidu_automation.tasks.manager import TaskManager
 
 runner = CliRunner()
 
 
 class FakeService:
-    def __init__(self, results: list[DownloadResult] | None = None) -> None:
+    def __init__(
+        self,
+        results: list[DownloadResult] | None = None,
+        entries: list | None = None,
+    ) -> None:
         self.calls: list[tuple] = []
         self.results = results or []
+        self.entries = entries or []
+
+    def local_path(self, remote, local_dir=None, name=None):
+        return Path(local_dir or ".") / (name or PurePosixPath(remote).name)
 
     def download_file(self, remote, local=None, *, name=None, resume=True, progress=None):
         self.calls.append((remote, local, name, resume))
@@ -23,9 +34,8 @@ class FakeService:
             path=remote, local_path=Path(local or ".") / (name or "a.bin"), size=1024
         )
 
-    def download_dir(self, remote, local, *, resume=True, progress=None):
-        self.calls.append((remote, local, resume))
-        return self.results
+    def list_files(self, remote_dir):
+        return self.entries
 
 
 class FakeClient:
@@ -36,14 +46,18 @@ class FakeClient:
         return False
 
 
-def _patch(monkeypatch, service: FakeService) -> None:
+def _patch(monkeypatch, service: FakeService, tmp_path) -> None:
     monkeypatch.setattr("baidu_automation.cli.download.build_client", lambda settings: FakeClient())
     monkeypatch.setattr("baidu_automation.cli.download.DownloadService", lambda client: service)
+    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    monkeypatch.setattr(
+        "baidu_automation.cli.download.build_tasks", lambda settings, **kwargs: manager
+    )
 
 
 def test_download_file_prints_result(monkeypatch, tmp_path):
     service = FakeService()
-    _patch(monkeypatch, service)
+    _patch(monkeypatch, service, tmp_path)
 
     result = runner.invoke(
         app, ["download", "file", "/apps/autobp/a.bin", "--local", str(tmp_path)]
@@ -56,7 +70,7 @@ def test_download_file_prints_result(monkeypatch, tmp_path):
 
 def test_download_file_passes_no_resume(monkeypatch, tmp_path):
     service = FakeService()
-    _patch(monkeypatch, service)
+    _patch(monkeypatch, service, tmp_path)
 
     runner.invoke(app, ["download", "file", "/apps/a.bin", "--local", str(tmp_path), "--no-resume"])
 
@@ -64,12 +78,12 @@ def test_download_file_passes_no_resume(monkeypatch, tmp_path):
 
 
 def test_download_dir_reports_files(monkeypatch, tmp_path):
-    results = [
-        DownloadResult(path="/apps/d/a.jpg", local_path=tmp_path / "a.jpg", size=100),
-        DownloadResult(path="/apps/d/b.jpg", local_path=tmp_path / "b.jpg", size=200),
+    entries = [
+        FileEntry(fs_id=1, path="/apps/d/a.jpg", server_filename="a.jpg", size=100),
+        FileEntry(fs_id=2, path="/apps/d/b.jpg", server_filename="b.jpg", size=200),
     ]
-    service = FakeService(results)
-    _patch(monkeypatch, service)
+    service = FakeService(entries=entries)
+    _patch(monkeypatch, service, tmp_path)
 
     result = runner.invoke(app, ["download", "dir", "/apps/d", "--local", str(tmp_path)])
 
@@ -78,7 +92,7 @@ def test_download_dir_reports_files(monkeypatch, tmp_path):
 
 
 def test_download_dir_empty(monkeypatch, tmp_path):
-    _patch(monkeypatch, FakeService([]))
+    _patch(monkeypatch, FakeService(entries=[]), tmp_path)
     result = runner.invoke(app, ["download", "dir", "/apps/d", "--local", str(tmp_path)])
     assert result.exit_code == 0
     assert "没有可下载的文件" in result.output

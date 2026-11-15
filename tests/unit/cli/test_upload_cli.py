@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from baidu_automation.adapters.baidu.upload import UploadResult
 from baidu_automation.cli.app import app
 from baidu_automation.core.exceptions import UploadError
+from baidu_automation.storage.task_store import TaskStore
+from baidu_automation.tasks.manager import TaskManager
 
 runner = CliRunner()
 
@@ -15,6 +19,9 @@ class FakeService:
     def __init__(self, *, fail_on: set[str] | None = None) -> None:
         self.calls: list[tuple] = []
         self.fail_on = fail_on or set()
+
+    def target_path(self, local, remote_dir=None, name=None):
+        return f"{remote_dir or '/apps/demo'}/{name or Path(local).name}"
 
     def upload_file(self, local, remote_dir=None, *, name=None, overwrite=False, progress=None):
         self.calls.append((str(local), remote_dir, name, overwrite))
@@ -31,14 +38,18 @@ class FakeClient:
         return False
 
 
-def _patch(monkeypatch, service: FakeService) -> None:
+def _patch(monkeypatch, service: FakeService, tmp_path) -> None:
     monkeypatch.setattr("baidu_automation.cli.upload.build_client", lambda settings: FakeClient())
     monkeypatch.setattr("baidu_automation.cli.upload.UploadService", lambda client: service)
+    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    monkeypatch.setattr(
+        "baidu_automation.cli.upload.build_tasks", lambda settings, **kwargs: manager
+    )
 
 
 def test_upload_file_prints_result(monkeypatch, tmp_path):
     service = FakeService()
-    _patch(monkeypatch, service)
+    _patch(monkeypatch, service, tmp_path)
     local = tmp_path / "a.txt"
     local.write_bytes(b"data")
 
@@ -51,7 +62,7 @@ def test_upload_file_prints_result(monkeypatch, tmp_path):
 
 def test_upload_file_passes_overwrite(monkeypatch, tmp_path):
     service = FakeService()
-    _patch(monkeypatch, service)
+    _patch(monkeypatch, service, tmp_path)
     local = tmp_path / "a.txt"
     local.write_bytes(b"data")
 
@@ -69,7 +80,7 @@ def test_upload_dir_reports_failures(monkeypatch, tmp_path):
     bad_file.write_bytes(b"2")
 
     service = FakeService(fail_on={str(bad_file)})
-    _patch(monkeypatch, service)
+    _patch(monkeypatch, service, tmp_path)
     monkeypatch.setenv("BD_APP_NAME", "autobp")
 
     result = runner.invoke(app, ["upload", "dir", str(root)])
@@ -82,7 +93,7 @@ def test_upload_dir_reports_failures(monkeypatch, tmp_path):
 
 
 def test_upload_dir_requires_directory(monkeypatch, tmp_path):
-    _patch(monkeypatch, FakeService())
+    _patch(monkeypatch, FakeService(), tmp_path)
     with open(tmp_path / "file.txt", "w", encoding="utf-8") as handle:
         handle.write("x")
     result = runner.invoke(app, ["upload", "dir", str(tmp_path / "file.txt")])
