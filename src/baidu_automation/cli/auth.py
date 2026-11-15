@@ -11,6 +11,7 @@ from baidu_automation.core.config import Settings
 from baidu_automation.core.constants import DEFAULT_SCOPE, OAUTH_BASE
 from baidu_automation.core.exceptions import BaiduAutomationError
 from baidu_automation.services.auth_service import REFRESH_AHEAD_SECONDS, AuthService
+from baidu_automation.services.user_service import UserService
 from baidu_automation.storage.token_store import TokenData
 
 auth_app = typer.Typer(help="登录、状态查询与退出登录", no_args_is_help=True)
@@ -49,7 +50,7 @@ def _report_account(settings: Settings, token: TokenData) -> None:
     """登录后回显账号, 便于确认授权的是目标账号."""
     try:
         with BaiduClient(settings, access_token=token.access_token) as client:
-            user = client.user.uinfo()
+            user = UserService(client).info()
     except BaiduAutomationError:
         typer.echo("登录成功(未能查询账号信息)")
         return
@@ -120,7 +121,7 @@ def status(
 
     if remote:
         with build_client(settings) as client:
-            user = client.user.uinfo()
+            user = UserService(client).info()
         typer.echo(f"  当前账号  : {user.baidu_name}(uk={user.uk})")
 
 

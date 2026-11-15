@@ -10,6 +10,7 @@ from baidu_automation.cli.deps import (
     emit_json,
     format_bytes,
 )
+from baidu_automation.services.user_service import UserService
 
 user_app = typer.Typer(help="用户信息与网盘容量", no_args_is_help=True)
 
@@ -22,7 +23,7 @@ def info(
     """查询账号信息."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        user = client.user.uinfo()
+        user = UserService(client).info()
 
     if json_out:
         emit_json(user.model_dump())
@@ -42,7 +43,7 @@ def quota(
     """查询网盘容量."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        data = client.user.quota()
+        data = UserService(client).quota()
 
     if json_out:
         emit_json({**data.model_dump(), "used_percent": round(data.used_ratio * 100, 2)})

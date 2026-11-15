@@ -73,7 +73,9 @@ class UploadService:
         if not directory.startswith("/"):
             raise ConfigError("远端目录必须是绝对路径", detail=directory)
         filename = name or Path(local_path).name
-        return f"{directory.rstrip('/')}/{filename}"
+        target = f"{directory.rstrip('/')}/{filename}"
+        self._client.settings.assert_path_allowed(target)
+        return target
 
     def _default_dir(self) -> str:
         app_dir = self._client.settings.app_dir

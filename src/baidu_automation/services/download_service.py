@@ -6,7 +6,6 @@ from pathlib import Path, PurePosixPath
 
 from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.adapters.baidu.download import DownloadResult
-from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.adapters.baidu.progress import DownloadProgressCallback
 from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 
@@ -28,9 +27,7 @@ class DownloadService:
         progress: DownloadProgressCallback | None = None,
     ) -> DownloadResult:
         """下载单个文件到本地目录."""
-        if not remote_path.startswith("/"):
-            raise ConfigError("远端路径必须是绝对路径", detail=remote_path)
-
+        self._client.settings.assert_path_allowed(remote_path)
         local_path = self.local_path(remote_path, local_dir, name)
 
         app_id = self._client.settings.app_id
@@ -45,13 +42,6 @@ class DownloadService:
             progress=progress,
         )
 
-    def list_files(self, remote_dir: str) -> list[FileEntry]:
-        """递归列出目录下的文件(不含子目录)."""
-        if not remote_dir.startswith("/"):
-            raise ConfigError("远端路径必须是绝对路径", detail=remote_dir)
-        entries = self._client.files.list_all(remote_dir, recursion=1)
-        return [entry for entry in entries if not entry.is_dir and entry.path]
-
     def download_dir(
         self,
         remote_dir: str,
@@ -61,9 +51,7 @@ class DownloadService:
         progress: DownloadProgressCallback | None = None,
     ) -> list[DownloadResult]:
         """递归下载目录下的所有文件, 保留相对目录结构."""
-        if not remote_dir.startswith("/"):
-            raise ConfigError("远端路径必须是绝对路径", detail=remote_dir)
-
+        self._client.settings.assert_path_allowed(remote_dir)
         entries = self._client.files.list_all(remote_dir, recursion=1)
         base = remote_dir.rstrip("/")
         results: list[DownloadResult] = []

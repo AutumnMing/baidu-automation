@@ -49,6 +49,8 @@ cp .env.example .env
 | `BD_APP_SECRET` | 控制台应用的 SecretKey |
 | `BD_APP_NAME` | 应用名称，对应网盘目录 `/apps/{名称}` |
 | `BD_APP_ID` | 可选，用于下载源接口 |
+| `BD_ALLOW_ARBITRARY_PATH` | 可选，是否允许访问应用目录以外的路径，默认 `true` |
+| `BD_MAX_CONCURRENCY` | 可选，批量传输并发数，默认 `4` |
 
 配置优先级：命令行参数 > 环境变量 / `.env` > `config/default.toml` > 代码默认值。
 
@@ -247,6 +249,7 @@ bd version
 | 应用目录不存在 | 首次上传时自动创建；`files list` 会回落到根目录 |
 | 令牌文件损坏 | 删除 `%LOCALAPPDATA%\baidu-automation\token.dat` 后重新登录 |
 | 任务一直 PAUSED | 上次进程中断，执行 `bd task resume <id>` |
+| 远端路径超出应用目录范围 | `allow_arbitrary_path` 为 `false` 时的本地校验；确认要访问其他目录就设为 `true` |
 
 ## 文档
 

@@ -13,15 +13,15 @@ def test_defaults_loaded_from_toml():
     assert settings.log_level == "INFO"
     assert settings.request_timeout == 30.0
     assert settings.retry_attempts == 3
-    assert settings.allow_arbitrary_path is False
+    assert settings.allow_arbitrary_path is True
 
 
 def test_env_overrides_toml(monkeypatch):
     monkeypatch.setenv("BD_LOG_LEVEL", "DEBUG")
-    monkeypatch.setenv("BD_ALLOW_ARBITRARY_PATH", "true")
+    monkeypatch.setenv("BD_ALLOW_ARBITRARY_PATH", "false")
     settings = Settings()
     assert settings.log_level == "DEBUG"
-    assert settings.allow_arbitrary_path is True
+    assert settings.allow_arbitrary_path is False
 
 
 def test_app_dir_follows_app_name(monkeypatch):
@@ -63,3 +63,30 @@ def test_get_settings_is_cached():
     assert first is get_settings()
     reset_settings()
     assert get_settings() is not first
+
+
+def test_assert_path_allowed_rejects_outside_app_dir():
+    settings = Settings(app_name="demo", allow_arbitrary_path=False)
+    with pytest.raises(ConfigError) as excinfo:
+        settings.assert_path_allowed("/other/a.txt")
+    assert "/apps/demo" in str(excinfo.value)
+
+
+def test_assert_path_allowed_accepts_app_dir_and_children():
+    settings = Settings(app_name="demo", allow_arbitrary_path=False)
+    settings.assert_path_allowed("/apps/demo")
+    settings.assert_path_allowed("/apps/demo/sub/a.txt")
+
+
+def test_assert_path_allowed_skips_when_arbitrary_enabled():
+    settings = Settings(app_name="demo", allow_arbitrary_path=True)
+    settings.assert_path_allowed("/anywhere/a.txt")
+
+
+def test_assert_path_allowed_requires_absolute():
+    with pytest.raises(ConfigError):
+        Settings(app_name="demo").assert_path_allowed("relative/a.txt")
+
+
+def test_public_dict_includes_max_concurrency():
+    assert Settings().to_public_dict()["max_concurrency"] == 4

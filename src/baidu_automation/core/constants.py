@@ -17,7 +17,6 @@ DEFAULT_CONFIG_FILE = REPO_ROOT / "config" / "default.toml"
 OAUTH_BASE = "https://openapi.baidu.com/oauth/2.0"
 PAN_BASE = "https://pan.baidu.com"
 PCS_BASE = "https://d.pcs.baidu.com"
-DEVICE_VERIFY_URL = "https://openapi.baidu.com/device"
 
 # OAuth
 DEFAULT_SCOPE = "basic,netdisk"

@@ -38,6 +38,16 @@ class FakeService:
         return self.entries
 
 
+class FakeFileService:
+    entries: list = []
+
+    def __init__(self, client) -> None:
+        pass
+
+    def list_files(self, remote_dir):
+        return FakeFileService.entries
+
+
 class FakeClient:
     def __enter__(self):
         return self
@@ -53,6 +63,7 @@ def _patch(monkeypatch, service: FakeService, tmp_path) -> None:
     monkeypatch.setattr(
         "baidu_automation.cli.download.build_tasks", lambda settings, **kwargs: manager
     )
+    monkeypatch.setattr("baidu_automation.cli.download.FileService", FakeFileService)
 
 
 def test_download_file_prints_result(monkeypatch, tmp_path):
@@ -82,6 +93,7 @@ def test_download_dir_reports_files(monkeypatch, tmp_path):
         FileEntry(fs_id=1, path="/apps/d/a.jpg", server_filename="a.jpg", size=100),
         FileEntry(fs_id=2, path="/apps/d/b.jpg", server_filename="b.jpg", size=200),
     ]
+    FakeFileService.entries = entries
     service = FakeService(entries=entries)
     _patch(monkeypatch, service, tmp_path)
 
@@ -92,6 +104,7 @@ def test_download_dir_reports_files(monkeypatch, tmp_path):
 
 
 def test_download_dir_empty(monkeypatch, tmp_path):
+    FakeFileService.entries = []
     _patch(monkeypatch, FakeService(entries=[]), tmp_path)
     result = runner.invoke(app, ["download", "dir", "/apps/d", "--local", str(tmp_path)])
     assert result.exit_code == 0

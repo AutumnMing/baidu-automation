@@ -95,9 +95,13 @@ baidu-automation/
 ├── README.md
 ├── .env.example
 ├── .gitignore
+├── .gitattributes
 │
 ├── config/
 │   └── default.toml
+│
+├── scripts/
+│   └── phase0_probe.py           # Phase 0 实测脚本, 不属于产品代码
 │
 ├── src/
 │   └── baidu_automation/
@@ -109,6 +113,7 @@ baidu-automation/
 │       │   └── baidu/
 │       │       ├── __init__.py
 │       │       ├── client.py
+│       │       ├── transport.py
 │       │       ├── auth.py
 │       │       ├── models.py
 │       │       ├── upload.py
@@ -117,6 +122,7 @@ baidu-automation/
 │       │
 │       ├── api/
 │       │   ├── __init__.py
+│       │   ├── base.py
 │       │   ├── auth.py
 │       │   ├── user.py
 │       │   ├── files.py
@@ -125,6 +131,7 @@ baidu-automation/
 │       ├── cli/
 │       │   ├── __init__.py
 │       │   ├── app.py
+│       │   ├── deps.py
 │       │   ├── auth.py
 │       │   ├── user.py
 │       │   ├── files.py
@@ -151,7 +158,6 @@ baidu-automation/
 │       ├── storage/
 │       │   ├── __init__.py
 │       │   ├── token_store.py
-│       │   ├── config_store.py
 │       │   └── task_store.py
 │       │
 │       └── tasks/
@@ -163,17 +169,14 @@ baidu-automation/
 └── tests/
     ├── __init__.py
     ├── unit/
-    │   ├── adapters/
-    │   ├── services/
-    │   └── tasks/
-    ├── integration/
-    │   ├── test_auth.py
-    │   ├── test_files.py
-    │   ├── test_upload.py
-    │   └── test_download.py
-    └── fixtures/
-        ├── api_responses/
-        └── conftest.py
+    │   ├── adapters/             # 传输、客户端、上传、下载
+    │   ├── api/                  # OAuth、用户、文件、下载接口
+    │   ├── services/             # 认证、上传、下载、文件
+    │   ├── storage/              # 令牌与任务库
+    │   ├── tasks/                # 状态机与管理器
+    │   └── cli/                  # 各命令组
+    └── integration/
+        └── test_end_to_end.py
 ```
 
 ------------------------------------------------------------------------
@@ -277,13 +280,14 @@ Baidu download file "/Backup/test.zip" --local "D:\Downloads"
 Baidu task list
 ```
 
-**路径语义（Phase 0 实测结论）：** CLI 的 `--remote`
-默认接受**应用内绝对路径**，以应用根目录为锚点（`/Backup` 等价于
-`/apps/{appname}/Backup`），这与默认权限模型一致，也保证换一个受限应用时行为不变。
-配置项 `allow_arbitrary_path`（默认 `false`）为 `true`
-时放开为网盘任意绝对路径：本项目现有应用实测可读根目录，可以开启；但该能力依赖应用创建日期，不能作为默认值。
-若后续启用「快速授权」，再以 `authorized_paths` 为白名单做本地越界校验，而不是等接口报
-`20020`。
+**路径语义：** CLI 的 `--remote` 接受网盘绝对路径，是否强制限制在应用目录内由
+`allow_arbitrary_path` 决定，并统一由 `Settings.assert_path_allowed()` 在 services 层校验：
+
+- `true`（默认）：允许任意绝对路径。本项目应用实测可读根目录，因此默认放开；
+- `false`：只允许 `/apps/{appname}` 及其子目录，越界在本地就被拦住，不必等接口报 `20020`。
+  换用受目录限制的应用（2026-06-03 之后创建）时应设为 `false`。
+
+若后续启用「快速授权」，再以 `authorized_paths` 为白名单做本地越界校验。
 
 具体命令参数应在对应功能和 API 能力确定后再冻结。CLI 不负责 HTTP
 请求和传输协议细节。
@@ -355,14 +359,13 @@ Service 不应直接拼接 HTTP 请求，也不应承担终端 UI 展示逻辑�
 | 文件 | 职责 |
 |---|---|
 | `token_store.py` | 令牌加密落盘：Windows 用 DPAPI，其他平台降级为 0600 文件 |
-| `config_store.py` | 本地用户配置和运行配置持久化 |
 | `task_store.py` | 上传下载任务记录的持久化查询和更新 |
 
 建议：
 
 -   Token：已实现 Windows DPAPI(`CryptProtectData`) 加密落盘，文件位于
     `%LOCALAPPDATA%\baidu-automation\token.dat`；非 Windows 平台降级为 0600 明文并提示风险。
--   配置：使用 TOML。
+-   配置：使用 TOML + 环境变量，无需额外的本地配置库。
 -   任务：使用 SQLite。
 -   不将 Token 或 Client Secret 明文写入普通配置文件或 Git 仓库。
 

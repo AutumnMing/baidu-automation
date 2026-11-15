@@ -14,5 +14,6 @@ retry_attempts = 3
 max_concurrency = 4
 
 # 是否允许访问 /apps/{app_name} 之外的网盘路径
-# 默认 false: 与开放平台默认目录权限保持一致
-allow_arbitrary_path = false
+# 默认 true: 本项目使用的应用可访问全盘
+# 若换用了受目录限制的应用(2026-06-03 之后创建), 请改为 false 以便在本地就拦住越界路径
+allow_arbitrary_path = true

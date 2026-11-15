@@ -18,6 +18,7 @@ from baidu_automation.cli.deps import (
 )
 from baidu_automation.core.exceptions import BaiduAutomationError
 from baidu_automation.services.download_service import DownloadService
+from baidu_automation.services.file_service import FileService
 from baidu_automation.tasks.models import Task
 from baidu_automation.tasks.states import TaskType
 
@@ -96,7 +97,7 @@ def download_dir(
 
     with build_client(settings) as client:
         service = DownloadService(client)
-        files = service.list_files(remote)
+        files = FileService(client).list_files(remote)
         base = remote.rstrip("/")
         if not files:
             typer.echo("目录下没有可下载的文件")

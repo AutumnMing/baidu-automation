@@ -11,14 +11,9 @@ from baidu_automation.cli.deps import (
     emit_json,
     format_bytes,
 )
-from baidu_automation.core.config import Settings
-from baidu_automation.core.exceptions import APIError
+from baidu_automation.services.file_service import FileService
 
 files_app = typer.Typer(help="文件列表、搜索与管理", no_args_is_help=True)
-
-
-def _default_path(settings: Settings, path: str | None) -> str:
-    return path or settings.app_dir or "/"
 
 
 def _print_entries(entries: list[FileEntry]) -> None:
@@ -42,21 +37,15 @@ def list_cmd(
 ) -> None:
     """列出目录内容."""
     settings = current_settings(ctx)
-    target = _default_path(settings, path)
     with build_client(settings) as client:
-        try:
-            entries = client.files.list_dir(target, order=order, desc=int(desc), limit=limit)
-        except APIError as exc:
-            # 新账号首次使用应用时应用目录还不存在, 自动回落到根目录
-            if exc.errno == -9 and target == settings.app_dir:
-                typer.echo(f"应用目录 {target} 尚未创建, 已改为列出网盘根目录")
-                entries = client.files.list_dir("/", order=order, desc=int(desc), limit=limit)
-            else:
-                raise
+        result = FileService(client).list_dir(path, order=order, desc=desc, limit=limit)
+
+    if result.fell_back_to_root:
+        typer.echo(f"应用目录 {settings.app_dir} 尚未创建, 已改为列出网盘根目录")
     if json_out:
-        emit_json([entry.model_dump() for entry in entries])
+        emit_json([entry.model_dump() for entry in result.entries])
         return
-    _print_entries(entries)
+    _print_entries(result.entries)
 
 
 @files_app.command("search")
@@ -69,7 +58,7 @@ def search(
     """按关键词搜索文件."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        entries = client.files.search(key, dir_path=path, recursion=int(recursion))
+        entries = FileService(client).search(key, dir_path=path, recursion=recursion)
     _print_entries(entries)
 
 
@@ -81,7 +70,7 @@ def info(
     """查看文件详情(大小、云端 MD5、分片 MD5)."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        entry = client.files.meta(path)
+        entry = FileService(client).info(path)
 
     kind = "目录" if entry.is_dir else "文件"
     typer.echo(f"路径    : {entry.path}")
@@ -104,7 +93,7 @@ def mkdir(
     """创建目录."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        result = client.files.create_dir(path)
+        result = FileService(client).mkdir(path)
     typer.echo(f"已创建: {result.get('path', path)}")
 
 
@@ -117,7 +106,7 @@ def rename(
     """重命名文件或目录."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        client.files.rename(path, newname)
+        FileService(client).rename(path, newname)
     typer.echo(f"已重命名: {path} -> {newname}")
 
 
@@ -131,7 +120,7 @@ def move(
     """移动文件或目录."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        client.files.move(path, dest, newname=newname)
+        FileService(client).move(path, dest, newname=newname)
     typer.echo(f"已移动: {path} -> {dest}")
 
 
@@ -145,7 +134,7 @@ def copy(
     """复制文件或目录."""
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        client.files.copy(path, dest, newname=newname)
+        FileService(client).copy(path, dest, newname=newname)
     typer.echo(f"已复制: {path} -> {dest}")
 
 
@@ -160,5 +149,5 @@ def delete(
         typer.confirm(f"确认删除 {len(paths)} 项?", abort=True)
     settings = current_settings(ctx)
     with build_client(settings) as client:
-        result = client.files.delete(paths)
+        result = FileService(client).delete(paths)
     typer.echo(f"已删除 {len(result.get('info') or paths)} 项")

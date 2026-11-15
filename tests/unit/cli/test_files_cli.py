@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.cli.app import app
+from baidu_automation.core.config import Settings
 from baidu_automation.core.exceptions import APIError
 
 runner = CliRunner()
@@ -54,6 +55,7 @@ class FakeFilesAPI:
 
 class FakeClient:
     def __init__(self, missing: bool = False) -> None:
+        self.settings = Settings()
         self.files = FakeFilesAPI(missing)
 
     def __enter__(self):
@@ -117,8 +119,8 @@ def test_delete_with_yes_skips_confirmation(monkeypatch):
 
 def test_list_missing_app_dir_falls_back_to_root(monkeypatch):
     """应用目录不存在时自动回落到根目录, 而不是直接报错."""
-    fake = _patch(monkeypatch, missing=True)
     monkeypatch.setenv("BD_APP_NAME", "autobp")
+    fake = _patch(monkeypatch, missing=True)
     result = runner.invoke(app, ["files", "list"])
     assert result.exit_code == 0
     assert "已改为列出网盘根目录" in result.output

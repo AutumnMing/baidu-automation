@@ -9,18 +9,6 @@ from __future__ import annotations
 from enum import IntEnum
 
 
-class FileCategory(IntEnum):
-    """网盘文件分类, 对应接口的 category 字段."""
-
-    VIDEO = 1
-    AUDIO = 2
-    IMAGE = 3
-    DOCUMENT = 4
-    APPLICATION = 5
-    OTHER = 6
-    TORRENT = 7
-
-
 class ErrorCode(IntEnum):
     """官方公共错误码(节选)."""
 
@@ -101,13 +89,3 @@ _MEANINGS: dict[int, str] = {
 def describe_error(errno: int) -> str:
     """返回错误码的中文说明, 未知码返回通用描述."""
     return _MEANINGS.get(errno, "未知错误码, 请参考开放平台错误码文档")
-
-
-def is_token_error(errno: int) -> bool:
-    """判断是否属于令牌失效类错误, 用于触发重新授权."""
-    return errno in (
-        ErrorCode.AUTH_FAILED,
-        ErrorCode.TOKEN_EXPIRED,
-        ErrorCode.TOKEN_INVALID,
-        ErrorCode.TOKEN_CHECK_FAILED,
-    )
