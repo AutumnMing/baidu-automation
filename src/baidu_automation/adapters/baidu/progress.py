@@ -24,3 +24,21 @@ class UploadProgress:
 
 
 ProgressCallback = Callable[[UploadProgress], None]
+
+
+@dataclass(frozen=True)
+class DownloadProgress:
+    """下载进度事件, `total_bytes` 未知时为 None."""
+
+    filename: str
+    downloaded_bytes: int
+    total_bytes: int | None
+
+    @property
+    def percent(self) -> float:
+        if not self.total_bytes:
+            return 0.0
+        return min(100.0, self.downloaded_bytes * 100.0 / self.total_bytes)
+
+
+DownloadProgressCallback = Callable[[DownloadProgress], None]

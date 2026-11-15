@@ -11,6 +11,7 @@ from baidu_automation.core.constants import PAN_BASE
 from baidu_automation.core.exceptions import APIError
 
 FILE_URL = f"{PAN_BASE}/rest/2.0/xpan/file"
+MULTIMEDIA_URL = f"{PAN_BASE}/rest/2.0/xpan/multimedia"
 
 
 class FilesAPI(BaseAPI):
@@ -41,6 +42,43 @@ class FilesAPI(BaseAPI):
             ),
         )
         return [FileEntry.model_validate(item) for item in payload.get("list") or []]
+
+    def list_all(
+        self,
+        dir_path: str,
+        *,
+        recursion: int = 1,
+        order: str = "name",
+        desc: int = 0,
+        limit: int = 1000,
+    ) -> list[FileEntry]:
+        """递归列出目录下所有条目.
+
+        分页用响应里的 cursor 作为下一次的 start, 不能自行累加步长.
+        """
+        entries: list[FileEntry] = []
+        start = 0
+        while True:
+            payload = self._transport.get_json(
+                MULTIMEDIA_URL,
+                params=self._params(
+                    method="listall",
+                    path=dir_path,
+                    recursion=recursion,
+                    order=order,
+                    desc=desc,
+                    start=start,
+                    limit=limit,
+                ),
+            )
+            entries.extend(FileEntry.model_validate(item) for item in payload.get("list") or [])
+            if not payload.get("has_more"):
+                break
+            cursor = payload.get("cursor")
+            if cursor is None:
+                break
+            start = int(cursor)
+        return entries
 
     def meta(self, path: str, *, dlink: bool = False) -> FileEntry:
         """查询单个文件的元信息.

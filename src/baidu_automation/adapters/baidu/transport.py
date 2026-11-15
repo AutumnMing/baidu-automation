@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -182,6 +184,36 @@ class HttpTransport:
 
         assert last_error is not None
         raise last_error
+
+    @contextmanager
+    def stream(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Iterator[httpx.Response]:
+        """流式请求: 响应体不整体载入内存, 由调用方逐块读取.
+
+        流式场景不做自动重试, 由上层用 Range 从断点续传。
+        """
+        logger.debug("HTTP STREAM {} {} params={}", method, url, _safe_params(params))
+        try:
+            with self._client.stream(method, url, params=params, headers=headers) as response:
+                if response.status_code >= 400:
+                    response.read()
+                    raise HTTPError(
+                        f"HTTP 请求失败: {response.status_code}",
+                        status_code=response.status_code,
+                        body=response.text[:200],
+                        detail=f"{method} {url}",
+                    )
+                yield response
+        except httpx.TimeoutException as exc:
+            raise NetworkError(f"请求超时: {method} {url}", detail=str(exc)) from exc
+        except httpx.TransportError as exc:
+            raise NetworkError(f"网络请求失败: {method} {url}", detail=str(exc)) from exc
 
     def get_json(self, url: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
         return self._parse_json(self.request("GET", url, params=params))

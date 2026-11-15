@@ -134,6 +134,20 @@ bd upload dir D:\data\photos
 bd files info /apps/autobp/a.zip
 ```
 
+下载（默认流式写入，支持断点续传；已存在同名文件会从断点继续）：
+
+```bash
+bd download file /apps/autobp/a.zip --local D:\Downloads
+```
+
+```bash
+bd download dir /apps/autobp/photos --local D:\photos
+```
+
+```bash
+bd download file /apps/autobp/a.zip --local D:\Downloads --no-resume
+```
+
 配置与版本：
 
 ```bash

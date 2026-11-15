@@ -9,6 +9,7 @@ import typer
 
 from baidu_automation import __version__
 from baidu_automation.cli.auth import auth_app
+from baidu_automation.cli.download import download_app
 from baidu_automation.cli.files import files_app
 from baidu_automation.cli.upload import upload_app
 from baidu_automation.cli.user import user_app
@@ -24,6 +25,7 @@ app.add_typer(auth_app, name="auth")
 app.add_typer(user_app, name="user")
 app.add_typer(files_app, name="files")
 app.add_typer(upload_app, name="upload")
+app.add_typer(download_app, name="download")
 
 
 def _version_callback(value: bool) -> None:

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from baidu_automation.adapters.baidu.auth import TokenAuth
+from baidu_automation.adapters.baidu.download import DownloadAdapter, TransferDownloadSource
 from baidu_automation.adapters.baidu.transport import HttpTransport
 from baidu_automation.adapters.baidu.upload import UploadAdapter
 from baidu_automation.api.files import FilesAPI
@@ -34,6 +35,10 @@ class BaiduClient:
         self.files = FilesAPI(self.transport, self.auth)
         self.transfer = TransferAPI(self.transport, self.auth)
         self.upload = UploadAdapter(self.transfer)
+        self.download = DownloadAdapter(
+            TransferDownloadSource(self.transfer),
+            max_attempts=self.settings.retry_attempts,
+        )
 
     @property
     def is_authenticated(self) -> bool:
