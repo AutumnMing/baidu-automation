@@ -76,3 +76,9 @@ no_implicit_optional = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# ctypes.WinDLL / WinError / get_last_error 只存在于 Windows 的 typeshed,
+# 该模块在运行时已按平台守卫, 这里避免在 Linux CI 上误报
+module = "baidu_automation.storage.token_store"
+disable_error_code = ["attr-defined"]
