@@ -1,0 +1,25 @@
+Metadata-Version: 2.4
+Name: baidu-automation
+Version: 0.1.0
+Summary: Automation toolkit for Baidu cloud storage
+Keywords: baidu,cloud-storage,automation
+Requires-Python: >=3.13
+Description-Content-Type: text/markdown
+Requires-Dist: pydantic==2.14.3
+Requires-Dist: pydantic-settings==2.16.3
+Requires-Dist: typer==0.29.1
+Requires-Dist: fastapi==0.162.6
+Requires-Dist: uvicorn[standard]==0.54.0
+Requires-Dist: sqlalchemy[asyncio]==2.1.8
+Requires-Dist: aiosqlite==0.22.1
+Requires-Dist: apscheduler==3.11.3
+Requires-Dist: loguru==0.8.0
+Requires-Dist: httpx>=0.28.1
+Requires-Dist: pyyaml==6.0.3
+Requires-Dist: python-dotenv==1.2.4
+Provides-Extra: dev
+Requires-Dist: pytest==8.4.2; extra == "dev"
+Requires-Dist: pytest-asyncio==1.5.0; extra == "dev"
+Requires-Dist: pytest-cov==7.1.0; extra == "dev"
+Requires-Dist: ruff==0.17.5; extra == "dev"
+Requires-Dist: mypy==1.20.2; extra == "dev"
