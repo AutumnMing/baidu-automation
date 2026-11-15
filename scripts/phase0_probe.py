@@ -274,22 +274,32 @@ class Probe:
 
     @staticmethod
     def _brief(payload: dict) -> str:
-        keep = {k: payload[k] for k in ("errno", "errmsg", "error_code", "error_msg",
-                                       "error", "error_description", "request_id")
-                if k in payload}
+        keep = {
+            k: payload[k]
+            for k in (
+                "errno",
+                "errmsg",
+                "error_code",
+                "error_msg",
+                "error",
+                "error_description",
+                "request_id",
+            )
+            if k in payload
+        }
         return json.dumps(keep, ensure_ascii=False)
 
     # --- 各项探测
 
     def check_uinfo(self) -> None:
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/nas",
-                               {"method": "uinfo", "vip_version": "v2"})
+        code, data = self._get(f"{PAN}/rest/2.0/xpan/nas", {"method": "uinfo", "vip_version": "v2"})
         ok = data.get("errno") == 0
         self.uk = int(data.get("uk") or 0)
         detail = self._brief(data)
         if ok:
-            detail = (f"baidu_name={data.get('baidu_name')} "
-                      f"vip_type={data.get('vip_type')} uk={self.uk}")
+            detail = (
+                f"baidu_name={data.get('baidu_name')} vip_type={data.get('vip_type')} uk={self.uk}"
+            )
         self.record("C01", "用户信息 method=uinfo", ok, detail)
 
     def check_quota(self) -> None:
@@ -297,8 +307,8 @@ class Probe:
         ok = data.get("errno") == 0
         detail = self._brief(data)
         if ok:
-            total = data.get("total", 0) / 1024 ** 3
-            used = data.get("used", 0) / 1024 ** 3
+            total = data.get("total", 0) / 1024**3
+            used = data.get("used", 0) / 1024**3
             detail = f"total={total:.1f}GB used={used:.1f}GB"
         self.record("C02", "网盘容量 api/quota", ok, detail)
 
@@ -306,9 +316,10 @@ class Probe:
         if not self.app_dir:
             self.record("C03", "应用目录列表 method=list", None, "未配置 BD_APP_NAME")
             return
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/file",
-                               {"method": "list", "dir": self.app_dir,
-                                "order": "time", "desc": 1, "limit": 10})
+        code, data = self._get(
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "list", "dir": self.app_dir, "order": "time", "desc": 1, "limit": 10},
+        )
         ok = data.get("errno") == 0
         detail = self._brief(data)
         if ok:
@@ -320,23 +331,28 @@ class Probe:
         if not self.app_dir:
             self.record("C04", "根目录列表(预期受限)", None, "未配置 BD_APP_NAME")
             return
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/file",
-                               {"method": "list", "dir": "/", "limit": 5})
+        code, data = self._get(
+            f"{PAN}/rest/2.0/xpan/file", {"method": "list", "dir": "/", "limit": 5}
+        )
         errno = data.get("errno")
         if errno == 0:
-            self.record("C04", "根目录列表(预期受限)", None,
-                        "根目录可读, 说明该应用未被 2026-06-03 目录限制覆盖")
+            self.record(
+                "C04",
+                "根目录列表(预期受限)",
+                None,
+                "根目录可读, 说明该应用未被 2026-06-03 目录限制覆盖",
+            )
         else:
-            self.record("C04", "根目录列表(预期受限)", True,
-                        f"按预期被拒绝: {self._brief(data)}")
+            self.record("C04", "根目录列表(预期受限)", True, f"按预期被拒绝: {self._brief(data)}")
 
     def check_listall(self) -> None:
         if not self.app_dir:
             self.record("C05", "递归列表 method=listall", None, "未配置 BD_APP_NAME")
             return
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/multimedia",
-                               {"method": "listall", "path": self.app_dir,
-                                "recursion": 0, "limit": 10})
+        code, data = self._get(
+            f"{PAN}/rest/2.0/xpan/multimedia",
+            {"method": "listall", "path": self.app_dir, "recursion": 0, "limit": 10},
+        )
         ok = data.get("errno") == 0
         self.record("C05", "递归列表 method=listall", ok, self._brief(data))
 
@@ -344,8 +360,11 @@ class Probe:
         if not self.work_dir:
             self.record("C06", "创建目录 method=create", None, "未配置 BD_APP_NAME")
             return
-        code, data = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "create"},
-                                {"path": self.work_dir, "isdir": 1, "rtype": 1})
+        code, data = self._post(
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "create"},
+            {"path": self.work_dir, "isdir": 1, "rtype": 1},
+        )
         ok = self._ok(data, "fs_id")
         detail = self._brief(data)
         if ok:
@@ -363,55 +382,93 @@ class Probe:
         self.payload = payload
         self.payload_md5 = md5
 
-        code, pre = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "precreate"},
-                               {"path": self.sample_file, "size": size, "isdir": 0,
-                                "autoinit": 1, "rtype": 3,
-                                "block_list": json.dumps([md5])})
+        code, pre = self._post(
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "precreate"},
+            {
+                "path": self.sample_file,
+                "size": size,
+                "isdir": 0,
+                "autoinit": 1,
+                "rtype": 3,
+                "block_list": json.dumps([md5]),
+            },
+        )
         if pre.get("errno") != 0:
             self.record("C07", "三阶段上传 precreate", False, self._brief(pre))
             return False
         uploadid = pre.get("uploadid")
         blocks = pre.get("block_list") or [0]
-        self.record("C07a", "三阶段上传 precreate", True,
-                    f"uploadid={uploadid} 待传分片={blocks}")
+        self.record("C07a", "三阶段上传 precreate", True, f"uploadid={uploadid} 待传分片={blocks}")
 
-        code, loc = self._get(LOCATE_URL, {"method": "locateupload", "appid": 250528,
-                                           "path": self.sample_file,
-                                           "uploadid": uploadid,
-                                           "upload_version": "2.0"})
+        code, loc = self._get(
+            LOCATE_URL,
+            {
+                "method": "locateupload",
+                "appid": 250528,
+                "path": self.sample_file,
+                "uploadid": uploadid,
+                "upload_version": "2.0",
+            },
+        )
         ok = loc.get("error_code") == 0
         hosts = [s.get("server") for s in (loc.get("servers") or []) if s.get("server")]
-        self.record("C07b", "获取上传域名 locateupload", ok,
-                    f"servers={hosts[:2]}" if ok else self._brief(loc))
+        self.record(
+            "C07b",
+            "获取上传域名 locateupload",
+            ok,
+            f"servers={hosts[:2]}" if ok else self._brief(loc),
+        )
         if not ok or not hosts:
             return False
         host = hosts[0].rstrip("/")
         self.upload_host = host
 
-        code, up = self._post(f"{host}/rest/2.0/pcs/superfile2",
-                              {"method": "upload", "type": "tmpfile",
-                               "path": self.sample_file, "uploadid": uploadid,
-                               "partseq": blocks[0] if blocks else 0},
-                              files={"file": ("chunk", payload)})
+        code, up = self._post(
+            f"{host}/rest/2.0/pcs/superfile2",
+            {
+                "method": "upload",
+                "type": "tmpfile",
+                "path": self.sample_file,
+                "uploadid": uploadid,
+                "partseq": blocks[0] if blocks else 0,
+            },
+            files={"file": ("chunk", payload)},
+        )
         if up.get("errno", 0) != 0 and "md5" not in up:
             self.record("C07c", "分片上传 superfile2", False, self._brief(up))
             return False
         self.record("C07c", "分片上传 superfile2", True, f"md5={up.get('md5')}")
 
-        code, created = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "create"},
-                                   {"path": self.sample_file, "size": size, "isdir": 0,
-                                    "rtype": 3, "uploadid": uploadid,
-                                    "block_list": json.dumps([md5])})
+        code, created = self._post(
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "create"},
+            {
+                "path": self.sample_file,
+                "size": size,
+                "isdir": 0,
+                "rtype": 3,
+                "uploadid": uploadid,
+                "block_list": json.dumps([md5]),
+            },
+        )
         ok = self._ok(created, "fs_id")
         self.file_fsid = created.get("fs_id")
-        self.record("C07d", "创建文件 method=create", ok,
-                    f"fs_id={self.file_fsid} 云端 md5={created.get('md5')}" if ok
-                    else self._brief(created))
+        self.record(
+            "C07d",
+            "创建文件 method=create",
+            ok,
+            f"fs_id={self.file_fsid} 云端 md5={created.get('md5')}" if ok else self._brief(created),
+        )
         if ok and created.get("md5"):
             # 云端 md5 不是标准十六进制(含 g-z 字符), 与本地 MD5 不可直接比较,
             # 完整性以 block_list 和下载后的字节比对为准.
-            self.record("C07e", "云端 md5 与本地 MD5 对照", True,
-                        f"本地={md5} 云端={created.get('md5')} (算法不同, 仅记录)")
+            self.record(
+                "C07e",
+                "云端 md5 与本地 MD5 对照",
+                True,
+                f"本地={md5} 云端={created.get('md5')} (算法不同, 仅记录)",
+            )
         return ok
 
     def check_meta(self) -> str | None:
@@ -419,8 +476,9 @@ class Probe:
         if not self.work_dir:
             self.record("C08", "查询文件信息 method=meta", None, "未配置 BD_APP_NAME")
             return None
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/file",
-                               {"method": "meta", "path": self.sample_file, "dlink": 1})
+        code, data = self._get(
+            f"{PAN}/rest/2.0/xpan/file", {"method": "meta", "path": self.sample_file, "dlink": 1}
+        )
         ok = self._ok(data, "list")
         dlink = None
         if ok:
@@ -429,10 +487,14 @@ class Probe:
             dlink = info.get("dlink")
             blocks = info.get("block_list") or []
             matched = bool(blocks) and blocks[0].lower() == self.payload_md5
-            self.record("C08", "查询文件信息 method=meta", True,
-                        f"size={info.get('size')} 云端md5={info.get('md5')} "
-                        f"block_list与本地MD5一致={matched} "
-                        f"dlink={'有' if dlink else '无'}")
+            self.record(
+                "C08",
+                "查询文件信息 method=meta",
+                True,
+                f"size={info.get('size')} 云端md5={info.get('md5')} "
+                f"block_list与本地MD5一致={matched} "
+                f"dlink={'有' if dlink else '无'}",
+            )
         else:
             self.record("C08", "查询文件信息 method=meta", False, self._brief(data))
         return dlink
@@ -442,19 +504,31 @@ class Probe:
             self.record("C09", "批量元信息 filemetas", None, "未配置 BD_APP_NAME")
             return
         # 路径批量(file 端点, POST)
-        code, data = self._post(f"{PAN}/rest/2.0/xpan/file", {"method": "filemetas"},
-                                {"target": json.dumps([self.sample_file]), "dlink": 1})
+        code, data = self._post(
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "filemetas"},
+            {"target": json.dumps([self.sample_file]), "dlink": 1},
+        )
         info = (data.get("info") or [{}])[0] if data.get("info") else {}
         self.dlink = info.get("dlink")
-        self.record("C09a", "filemetas(file 端点, target)", data.get("errno") == 0,
-                    f"dlink={'有' if self.dlink else '无'} {self._brief(data)}")
+        self.record(
+            "C09a",
+            "filemetas(file 端点, target)",
+            data.get("errno") == 0,
+            f"dlink={'有' if self.dlink else '无'} {self._brief(data)}",
+        )
         # fsids 批量(multimedia 端点, GET)
         if self.file_fsid:
-            code, data = self._get(f"{PAN}/rest/2.0/xpan/multimedia",
-                                   {"method": "filemetas",
-                                    "fsids": json.dumps([self.file_fsid]), "dlink": 1})
-            self.record("C09b", "filemetas(multimedia 端点, fsids)",
-                        data.get("errno") == 0, self._brief(data))
+            code, data = self._get(
+                f"{PAN}/rest/2.0/xpan/multimedia",
+                {"method": "filemetas", "fsids": json.dumps([self.file_fsid]), "dlink": 1},
+            )
+            self.record(
+                "C09b",
+                "filemetas(multimedia 端点, fsids)",
+                data.get("errno") == 0,
+                self._brief(data),
+            )
         else:
             self.record("C09b", "filemetas(multimedia 端点, fsids)", None, "缺少 fs_id")
 
@@ -462,8 +536,9 @@ class Probe:
         if not self.app_dir:
             self.record("C10", "关键词搜索 method=search", None, "未配置 BD_APP_NAME")
             return
-        code, data = self._get(f"{PAN}/rest/2.0/xpan/file",
-                               {"method": "search", "key": "probe", "dir": self.app_dir})
+        code, data = self._get(
+            f"{PAN}/rest/2.0/xpan/file", {"method": "search", "key": "probe", "dir": self.app_dir}
+        )
         ok = data.get("errno") == 0
         detail = self._brief(data)
         if ok:
@@ -476,10 +551,14 @@ class Probe:
             return
         renamed = self.sample_file + ".renamed"
         code, data = self._post(
-            f"{PAN}/rest/2.0/xpan/file", {"method": "filemanager", "opera": "rename"},
-            {"async": 0, "ondup": "fail",
-             "filelist": json.dumps([{"path": self.sample_file,
-                                      "newname": Path(renamed).name}])})
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "filemanager", "opera": "rename"},
+            {
+                "async": 0,
+                "ondup": "fail",
+                "filelist": json.dumps([{"path": self.sample_file, "newname": Path(renamed).name}]),
+            },
+        )
         ok = data.get("errno") == 0
         if ok:
             self.sample_file = renamed
@@ -487,21 +566,24 @@ class Probe:
 
     def check_delete_file(self) -> None:
         code, data = self._post(
-            f"{PAN}/rest/2.0/xpan/file", {"method": "filemanager", "opera": "delete"},
-            {"async": 0, "filelist": json.dumps([self.sample_file])})
-        self.record("C12", "删除文件 filemanager delete", data.get("errno") == 0,
-                    self._brief(data))
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "filemanager", "opera": "delete"},
+            {"async": 0, "filelist": json.dumps([self.sample_file])},
+        )
+        self.record("C12", "删除文件 filemanager delete", data.get("errno") == 0, self._brief(data))
 
     def check_dlink_range(self, dlink: str | None) -> None:
         if not dlink:
             self.record("C13", "dlink Range 请求", None, "没有拿到 dlink")
             return
         sep = "&" if "?" in dlink else "?"
-        resp = self.client.get(f"{dlink}{sep}access_token={self.token}",
-                               headers={**HEADERS, "Range": "bytes=0-99"})
+        resp = self.client.get(
+            f"{dlink}{sep}access_token={self.token}", headers={**HEADERS, "Range": "bytes=0-99"}
+        )
         ok = resp.status_code in (200, 206)
-        self.record("C13", "dlink Range 请求", ok,
-                    f"HTTP {resp.status_code} 长度={len(resp.content)}")
+        self.record(
+            "C13", "dlink Range 请求", ok, f"HTTP {resp.status_code} 长度={len(resp.content)}"
+        )
 
     def check_download(self, dlink: str | None) -> None:
         if not dlink:
@@ -525,8 +607,12 @@ class Probe:
         with new_client() as client:
             resp = client.post(
                 f"{self.upload_host}/rest/2.0/pcs/file",
-                params={"method": "upload", "access_token": self.token, "path": path,
-                        "ondup": "overwrite"},
+                params={
+                    "method": "upload",
+                    "access_token": self.token,
+                    "path": path,
+                    "ondup": "overwrite",
+                },
                 files={"file": ("blob", payload)},
             )
         try:
@@ -534,12 +620,15 @@ class Probe:
         except ValueError:
             data = {"_raw": resp.text[:200]}
         ok = self._ok(data, "fs_id")
-        self.record("C15", "单步上传 pcs/file", ok,
-                    f"fs_id={data.get('fs_id')}" if ok else str(data)[:160])
+        self.record(
+            "C15", "单步上传 pcs/file", ok, f"fs_id={data.get('fs_id')}" if ok else str(data)[:160]
+        )
         if ok:
             code, _ = self._post(
-                f"{PAN}/rest/2.0/xpan/file", {"method": "filemanager", "opera": "delete"},
-                {"async": 0, "filelist": json.dumps([path])})
+                f"{PAN}/rest/2.0/xpan/file",
+                {"method": "filemanager", "opera": "delete"},
+                {"async": 0, "filelist": json.dumps([path])},
+            )
 
     def check_download_api(self) -> None:
         """method=download 源接口需要 app_id 与 user_id, 可选."""
@@ -548,38 +637,56 @@ class Probe:
             return
         app_id = os.environ.get("BD_APP_ID", "").strip()
         if not app_id or not self.uk:
-            self.record("C16", "下载源接口 method=download", None,
-                        "需要 BD_APP_ID 与用户 uk, 未测试")
+            self.record(
+                "C16", "下载源接口 method=download", None, "需要 BD_APP_ID 与用户 uk, 未测试"
+            )
             return
-        params = {"method": "download", "access_token": self.token,
-                  "app_id": app_id, "user_id": self.uk, "path": self.sample_file,
-                  "check_blue": 1, "esl": 1}
+        params = {
+            "method": "download",
+            "access_token": self.token,
+            "app_id": app_id,
+            "user_id": self.uk,
+            "path": self.sample_file,
+            "check_blue": 1,
+            "esl": 1,
+        }
         resp = self.client.get(f"{PAN}/rest/2.0/xpan/file", params=params)
         ctype = resp.headers.get("content-type", "")
         if resp.status_code == 200 and "json" not in ctype:
             matched = resp.content == self.payload
-            self.record("C16a", "下载源接口 method=download", matched,
-                        f"HTTP 200 直接返回文件 字节={len(resp.content)} "
-                        f"内容一致={matched}")
+            self.record(
+                "C16a",
+                "下载源接口 method=download",
+                matched,
+                f"HTTP 200 直接返回文件 字节={len(resp.content)} 内容一致={matched}",
+            )
         else:
             try:
                 detail = self._brief(resp.json())
             except ValueError:
                 detail = resp.text[:120]
-            self.record("C16a", "下载源接口 method=download", False,
-                        f"HTTP {resp.status_code} {detail}")
+            self.record(
+                "C16a", "下载源接口 method=download", False, f"HTTP {resp.status_code} {detail}"
+            )
             return
-        ranged = self.client.get(f"{PAN}/rest/2.0/xpan/file", params=params,
-                                 headers={"Range": "bytes=0-99"})
-        self.record("C16b", "method=download + Range", ranged.status_code == 206,
-                    f"HTTP {ranged.status_code} 长度={len(ranged.content)}")
+        ranged = self.client.get(
+            f"{PAN}/rest/2.0/xpan/file", params=params, headers={"Range": "bytes=0-99"}
+        )
+        self.record(
+            "C16b",
+            "method=download + Range",
+            ranged.status_code == 206,
+            f"HTTP {ranged.status_code} 长度={len(ranged.content)}",
+        )
 
     def check_cleanup_dir(self) -> None:
         if not self.work_dir:
             return
         code, data = self._post(
-            f"{PAN}/rest/2.0/xpan/file", {"method": "filemanager", "opera": "delete"},
-            {"async": 0, "filelist": json.dumps([self.work_dir])})
+            f"{PAN}/rest/2.0/xpan/file",
+            {"method": "filemanager", "opera": "delete"},
+            {"async": 0, "filelist": json.dumps([self.work_dir])},
+        )
         self.record("C17", "清理测试目录", data.get("errno") == 0, self._brief(data))
 
     def run(self) -> None:
@@ -590,7 +697,7 @@ class Probe:
             self.check_uinfo()
             self.check_quota()
             self.check_root_list()
-            self.check_mkdir()          # 先建目录, 保证后续列表类接口有目标
+            self.check_mkdir()  # 先建目录, 保证后续列表类接口有目标
             self.check_app_dir_list()
             self.check_listall()
             self.check_upload()

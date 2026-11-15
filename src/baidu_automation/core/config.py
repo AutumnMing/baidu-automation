@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     request_timeout: float = 30.0
     retry_attempts: int = 3
     max_concurrency: int = 4
+    auto_refresh: bool = True
     allow_arbitrary_path: bool = False
     user_config_dir: Path = Field(
         default_factory=lambda: Path(_user_config_dir(APP_NAME, appauthor=False))
@@ -119,6 +120,7 @@ class Settings(BaseSettings):
             "request_timeout": self.request_timeout,
             "retry_attempts": self.retry_attempts,
             "max_concurrency": self.max_concurrency,
+            "auto_refresh": self.auto_refresh,
             "allow_arbitrary_path": self.allow_arbitrary_path,
             "user_config_dir": str(self.user_config_dir),
         }

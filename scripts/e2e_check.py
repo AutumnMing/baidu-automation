@@ -89,7 +89,11 @@ def main() -> int:
 
     try:
         code, stdout, stderr = run_cli("auth", "status", "--remote")
-        record("auth status --remote", code == 0 and "当前账号" in stdout, stdout.strip().splitlines()[-1] if stdout.strip() else stderr.strip())
+        record(
+            "auth status --remote",
+            code == 0 and "当前账号" in stdout,
+            stdout.strip().splitlines()[-1] if stdout.strip() else stderr.strip(),
+        )
 
         code, stdout, _ = run_cli("user", "info", "--json")
         info = json.loads(stdout) if code == 0 else {}
@@ -97,58 +101,108 @@ def main() -> int:
 
         code, stdout, _ = run_cli("user", "quota", "--json")
         quota = json.loads(stdout) if code == 0 else {}
-        record("user quota --json", code == 0 and quota.get("total", 0) > 0, f"total={quota.get('total')}")
+        record(
+            "user quota --json",
+            code == 0 and quota.get("total", 0) > 0,
+            f"total={quota.get('total')}",
+        )
 
         code, stdout, _ = run_cli("files", "mkdir", remote)
         record("files mkdir", code == 0, stdout.strip())
 
         code, stdout, stderr = run_cli("upload", "file", str(small), "--remote", remote, "--json")
-        record("upload file (1KB)", code == 0 and small.stat().st_size == 1024, (stdout + stderr).strip()[:80])
+        record(
+            "upload file (1KB)",
+            code == 0 and small.stat().st_size == 1024,
+            (stdout + stderr).strip()[:80],
+        )
 
         code, stdout, stderr = run_cli("upload", "file", str(big), "--remote", remote, "--json")
         uploaded = json.loads(stdout) if code == 0 else {}
-        record("upload file (40MB)", code == 0 and uploaded.get("size") == big.stat().st_size, f"size={uploaded.get('size')}")
+        record(
+            "upload file (40MB)",
+            code == 0 and uploaded.get("size") == big.stat().st_size,
+            f"size={uploaded.get('size')}",
+        )
 
         code, stdout, stderr = run_cli("upload", "dir", str(tree), "--remote", f"{remote}/tree")
-        record("upload dir (2 files)", code == 0 and "成功 2" in stdout, stdout.strip().splitlines()[-1] if stdout.strip() else stderr.strip())
+        record(
+            "upload dir (2 files)",
+            code == 0 and "成功 2" in stdout,
+            stdout.strip().splitlines()[-1] if stdout.strip() else stderr.strip(),
+        )
 
         code, stdout, _ = run_cli("files", "list", remote, "--json")
         entries = json.loads(stdout) if code == 0 else []
         names = {entry.get("server_filename") for entry in entries}
-        record("files list", code == 0 and {"small.bin", "big.bin", "tree"} <= names, f"条目={sorted(names)}")
+        record(
+            "files list",
+            code == 0 and {"small.bin", "big.bin", "tree"} <= names,
+            f"条目={sorted(names)}",
+        )
 
         code, stdout, _ = run_cli("files", "info", f"{remote}/big.bin")
-        record("files info", code == 0 and "分片数" in stdout, stdout.strip().splitlines()[2] if stdout.strip() else "")
+        record(
+            "files info",
+            code == 0 and "分片数" in stdout,
+            stdout.strip().splitlines()[2] if stdout.strip() else "",
+        )
 
-        code, stdout, stderr = run_cli("download", "file", f"{remote}/small.bin", "--local", str(out))
+        code, stdout, stderr = run_cli(
+            "download", "file", f"{remote}/small.bin", "--local", str(out)
+        )
         downloaded = out / "small.bin"
-        record("download file", code == 0 and downloaded.exists() and md5(downloaded) == md5(small), f"md5={'一致' if downloaded.exists() and md5(downloaded) == md5(small) else '不一致'}")
+        record(
+            "download file",
+            code == 0 and downloaded.exists() and md5(downloaded) == md5(small),
+            f"md5={'一致' if downloaded.exists() and md5(downloaded) == md5(small) else '不一致'}",
+        )
 
-        code, stdout, stderr = run_cli("download", "dir", f"{remote}/tree", "--local", str(out / "tree"))
+        code, stdout, stderr = run_cli(
+            "download", "dir", f"{remote}/tree", "--local", str(out / "tree")
+        )
         tree_ok = all(
             (out / "tree" / rel).exists() and md5(out / "tree" / rel) == md5(tree / rel)
             for rel in (Path("a.txt"), Path("sub/b.txt"))
         )
-        record("download dir", code == 0 and tree_ok, "两个文件 md5 一致" if tree_ok else "md5 不一致")
+        record(
+            "download dir", code == 0 and tree_ok, "两个文件 md5 一致" if tree_ok else "md5 不一致"
+        )
 
         downloaded.write_bytes(downloaded.read_bytes()[:100])
-        code, stdout, stderr = run_cli("download", "file", f"{remote}/small.bin", "--local", str(out))
+        code, stdout, stderr = run_cli(
+            "download", "file", f"{remote}/small.bin", "--local", str(out)
+        )
         resumed = "续传" in stdout and md5(downloaded) == md5(small)
-        record("download resume", code == 0 and resumed, "从断点续传且 md5 一致" if resumed else (stdout + stderr).strip()[:120])
+        record(
+            "download resume",
+            code == 0 and resumed,
+            "从断点续传且 md5 一致" if resumed else (stdout + stderr).strip()[:120],
+        )
 
         code, _, _ = run_cli("files", "rename", f"{remote}/small.bin", "small2.bin")
         code2, stdout, _ = run_cli("files", "list", remote, "--json")
-        renamed = code == 0 and any(e.get("server_filename") == "small2.bin" for e in json.loads(stdout))
+        renamed = code == 0 and any(
+            e.get("server_filename") == "small2.bin" for e in json.loads(stdout)
+        )
         record("files rename", renamed)
 
-        code, _, _ = run_cli("files", "copy", f"{remote}/small2.bin", remote, "--name", "small3.bin")
+        code, _, _ = run_cli(
+            "files", "copy", f"{remote}/small2.bin", remote, "--name", "small3.bin"
+        )
         code2, stdout, _ = run_cli("files", "list", remote, "--json")
-        copied = code == 0 and any(e.get("server_filename") == "small3.bin" for e in json.loads(stdout))
+        copied = code == 0 and any(
+            e.get("server_filename") == "small3.bin" for e in json.loads(stdout)
+        )
         record("files copy", copied)
 
-        code, _, _ = run_cli("files", "move", f"{remote}/small3.bin", f"{remote}/tree", "--name", "small4.bin")
+        code, _, _ = run_cli(
+            "files", "move", f"{remote}/small3.bin", f"{remote}/tree", "--name", "small4.bin"
+        )
         code2, stdout, _ = run_cli("files", "list", f"{remote}/tree", "--json")
-        moved = code == 0 and any(e.get("server_filename") == "small4.bin" for e in json.loads(stdout))
+        moved = code == 0 and any(
+            e.get("server_filename") == "small4.bin" for e in json.loads(stdout)
+        )
         record("files move", moved)
 
         code, _, _ = run_cli("files", "delete", f"{remote}/small2.bin", "--yes")
@@ -160,9 +214,17 @@ def main() -> int:
 
         code, stdout, _ = run_cli("task", "list", "--json", "--limit", "20")
         tasks = json.loads(stdout) if code == 0 else []
-        recent = [t for t in tasks if remote in (t.get("source") or "") or remote in (t.get("target") or "")]
+        recent = [
+            t
+            for t in tasks
+            if remote in (t.get("source") or "") or remote in (t.get("target") or "")
+        ]
         all_done = bool(recent) and all(t["status"] == "COMPLETED" for t in recent)
-        record("task list", code == 0 and all_done, f"本次任务 {len(recent)} 条, 全部 COMPLETED={all_done}")
+        record(
+            "task list",
+            code == 0 and all_done,
+            f"本次任务 {len(recent)} 条, 全部 COMPLETED={all_done}",
+        )
 
         if recent:
             code, stdout, _ = run_cli("task", "show", str(recent[0]["id"]), "--json")

@@ -13,6 +13,10 @@ retry_attempts = 3
 # 批量上传下载的并发任务数上限
 max_concurrency = 4
 
+# 令牌临近过期时是否自动刷新
+# CI 等无人值守环境建议设为 false: refresh_token 一次性, 刷新后无法回写密钥
+auto_refresh = true
+
 # 是否允许访问 /apps/{app_name} 之外的网盘路径
 # 默认 true: 本项目使用的应用可访问全盘
 # 若换用了受目录限制的应用(2026-06-03 之后创建), 请改为 false 以便在本地就拦住越界路径

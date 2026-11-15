@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: "运行需要真实账号的端到端验证"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: 静态检查与单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: 安装依赖
+        run: python -m pip install -e ".[dev]"
+
+      - name: ruff 检查与格式
+        run: |
+          ruff check src tests scripts
+          ruff format --check src tests scripts
+
+      - name: mypy 类型检查
+        run: mypy
+
+      - name: 单元测试（不含集成标记）
+        run: python -m pytest -q -m "not integration"
+
+      - name: 构建 wheel
+        run: python -m pip wheel . --no-deps -w dist
+
+  e2e:
+    name: 真实账号端到端
+    runs-on: windows-latest
+    needs: quality
+    if: github.event_name == 'workflow_dispatch' && inputs.run_e2e
+    timeout-minutes: 30
+    env:
+      BD_APP_KEY: ${{ secrets.BD_APP_KEY }}
+      BD_APP_SECRET: ${{ secrets.BD_APP_SECRET }}
+      BD_APP_NAME: ${{ secrets.BD_APP_NAME }}
+      BD_APP_ID: ${{ secrets.BD_APP_ID }}
+      # 无人值守环境不刷新令牌: refresh_token 一次性, 刷新后无法回写密钥
+      BD_AUTO_REFRESH: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: 安装依赖
+        run: python -m pip install -e ".[dev]"
+
+      - name: 写入令牌文件
+        shell: bash
+        env:
+          TOKEN_B64: ${{ secrets.BD_TOKEN_B64 }}
+        run: |
+          python - <<'PY'
+          import base64
+          import os
+          import pathlib
+          import sys
+
+          raw = os.environ.get("TOKEN_B64", "").strip()
+          if not raw:
+              sys.exit("缺少 BD_TOKEN_B64 密钥, 无法运行端到端验证")
+          target = pathlib.Path(os.environ["LOCALAPPDATA"]) / "baidu-automation" / "token.dat"
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_bytes(b"BDPLAIN1\n" + base64.b64decode(raw))
+          print(f"令牌已写入 {target}")
+          PY
+
+      - name: 集成测试
+        run: python -m pytest tests/integration -q -m integration
+
+      - name: 端到端验证
+        run: python scripts/e2e_check.py

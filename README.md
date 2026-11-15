@@ -245,6 +245,33 @@ bd version
 .venv/Scripts/python.exe scripts/e2e_check.py
 ```
 
+## 持续集成
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) 定义两个 job：
+
+| job | 触发条件 | 内容 |
+|---|---|---|
+| `quality` | push / PR | ruff 检查与格式、mypy、单元测试（不含集成标记）、构建 wheel |
+| `e2e` | 手动 dispatch 且勾选 `run_e2e` | Windows runner 上跑集成测试与 `scripts/e2e_check.py` |
+
+`e2e` 需要以下 Repository secrets：
+
+| 名称 | 说明 |
+|---|---|
+| `BD_APP_KEY` / `BD_APP_SECRET` / `BD_APP_NAME` / `BD_APP_ID` | 应用凭据 |
+| `BD_TOKEN_B64` | 本地令牌明文 JSON 的 base64 |
+
+本地登录后生成 `BD_TOKEN_B64`：
+
+```bash
+.venv/Scripts/python.exe -c "import base64,json; from baidu_automation.core.config import Settings; from baidu_automation.storage.token_store import TokenStore; data=TokenStore.default(Settings()).load(); print(base64.b64encode(json.dumps(data.model_dump()).encode()).decode())"
+```
+
+该命令会把令牌打印到终端，复制后不要提交或粘贴到公开位置。
+
+令牌有效期 30 天；CI 里通过 `BD_AUTO_REFRESH=false` 禁止自动刷新——`refresh_token` 是一次性的，
+在 runner 里刷新后无法回写到 secret，下次运行就会失效。令牌过期后重新执行上面的命令更新 secret。
+
 ## 故障排查
 
 | 现象 | 原因与处理 |

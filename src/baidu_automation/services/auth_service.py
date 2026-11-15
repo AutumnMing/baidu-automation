@@ -104,6 +104,12 @@ class AuthService:
             raise AuthenticationError("尚未登录, 请执行 bd auth login")
 
         if data.expires_at and data.expires_at - int(self._clock()) <= refresh_before:
+            if not self.settings.auto_refresh:
+                # 无人值守环境: 不在后台刷新, 避免用掉一次性 refresh_token
+                if data.expires_at <= int(self._clock()):
+                    raise AuthenticationError("访问令牌已过期, 且配置为不自动刷新, 请重新授权")
+                logger.warning("令牌即将过期, 但已关闭自动刷新")
+                return data
             return self.refresh()
         return data
 

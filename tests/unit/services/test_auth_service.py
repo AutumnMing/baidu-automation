@@ -63,8 +63,10 @@ class StubOAuth:
         return self.refresh_token_value
 
 
-def make_service(tmp_path, oauth, *, now: float = 1_000_000.0) -> AuthService:
-    settings = Settings()
+def make_service(
+    tmp_path, oauth, *, now: float = 1_000_000.0, settings: Settings | None = None
+) -> AuthService:
+    settings = settings or Settings()
     store = TokenStore(tmp_path / "token.dat")
     return AuthService(
         settings,
@@ -200,3 +202,48 @@ def test_login_device_requires_credentials(tmp_path, monkeypatch):
 
     with pytest.raises(ConfigError):
         service.login_device()
+
+
+def test_auto_refresh_disabled_keeps_valid_token(tmp_path):
+    oauth = StubOAuth(refresh_token=NEW_TOKEN)
+    service = make_service(
+        tmp_path,
+        oauth,
+        settings=Settings(auto_refresh=False),
+    )
+    service.store.save(
+        TokenData(access_token="126.old", refresh_token="127.old", expires_at=2_000_000)
+    )
+
+    data = service.ensure_valid()
+
+    assert data.access_token == "126.old"
+    assert oauth.refresh_calls == 0
+
+
+def test_auto_refresh_disabled_near_expiry_does_not_refresh(tmp_path):
+    oauth = StubOAuth(refresh_token=NEW_TOKEN)
+    service = make_service(tmp_path, oauth, settings=Settings(auto_refresh=False))
+    service.store.save(
+        TokenData(access_token="126.old", refresh_token="127.old", expires_at=1_000_100)
+    )
+
+    data = service.ensure_valid()
+
+    assert data.access_token == "126.old"
+    assert oauth.refresh_calls == 0
+    assert service.store.exists() is True
+
+
+def test_auto_refresh_disabled_expired_token_raises(tmp_path):
+    oauth = StubOAuth(refresh_token=NEW_TOKEN)
+    service = make_service(tmp_path, oauth, settings=Settings(auto_refresh=False))
+    service.store.save(
+        TokenData(access_token="126.old", refresh_token="127.old", expires_at=999_000)
+    )
+
+    with pytest.raises(AuthenticationError) as excinfo:
+        service.ensure_valid()
+
+    assert "不自动刷新" in str(excinfo.value)
+    assert oauth.refresh_calls == 0
