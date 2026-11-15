@@ -3,6 +3,23 @@
 百度网盘自动化 CLI。底层自行实现官方开放平台 HTTP API 客户端，不依赖第三方 SDK，
 也不通过 `subprocess` 调用任何网盘 CLI。
 
+## 开发进度
+
+按 [ARCHITECTURE.md](ARCHITECTURE.md) 的 7 阶段计划推进，当前全部完成：
+
+| 阶段 | 内容 | 状态 | 主要交付 |
+|---|---|---|---|
+| Phase 0 | 官方 API 调研与可行性验证 | ✅ 完成 | API 参考文档、22 项真实接口实测 |
+| Phase 1 | 项目初始化与基础设施 | ✅ 完成 | 分层配置、日志脱敏、异常体系、pytest |
+| Phase 2 | 百度 API 适配层 | ✅ 完成 | HTTP 传输（重试/解析/错误分类）、令牌注入、响应模型 |
+| Phase 3 | 认证与基础文件管理 | ✅ 完成 | 设备码/授权码登录、DPAPI 令牌存储、auth/user/files 命令 |
+| Phase 4 | 上传模块 | ✅ 完成 | 三阶段分片上传、进度回调、`upload file` / `upload dir` |
+| Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
+| Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
+
+当前版本 `0.1.0`：182 个测试通过（单元 + 真实账号集成），`ruff` 与 `mypy` 无告警。
+各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
+
 ## 环境要求
 
 - Python 3.13+
