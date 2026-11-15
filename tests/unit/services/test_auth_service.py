@@ -6,7 +6,7 @@ import pytest
 
 from baidu_automation.adapters.baidu.models import DeviceCodeResponse, TokenResponse
 from baidu_automation.core.config import Settings
-from baidu_automation.core.exceptions import AuthenticationError
+from baidu_automation.core.exceptions import AuthenticationError, ConfigError
 from baidu_automation.services.auth_service import AuthService
 from baidu_automation.storage.token_store import TokenData, TokenStore
 
@@ -191,3 +191,12 @@ def test_status_and_logout(tmp_path):
 
     service.logout()
     assert service.status().logged_in is False
+
+
+def test_login_device_requires_credentials(tmp_path, monkeypatch):
+    monkeypatch.delenv("BD_APP_KEY", raising=False)
+    monkeypatch.delenv("BD_APP_SECRET", raising=False)
+    service = make_service(tmp_path, StubOAuth(poll_results=[NEW_TOKEN]))
+
+    with pytest.raises(ConfigError):
+        service.login_device()

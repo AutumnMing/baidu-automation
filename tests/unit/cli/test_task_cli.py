@@ -81,3 +81,86 @@ def test_show_missing_task(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     result = runner.invoke(app, ["task", "show", "999"])
     assert result.exit_code != 0
+
+
+class FakeDownloadService:
+    calls: list[dict] = []
+
+    def __init__(self, client) -> None:
+        pass
+
+    def download_file(self, remote, local=None, *, name=None, resume=True, progress=None):
+        FakeDownloadService.calls.append({"remote": remote, "name": name, "resume": resume})
+
+
+class FakeUploadService:
+    calls: list[dict] = []
+
+    def __init__(self, client) -> None:
+        pass
+
+    def upload_file(self, local, remote_dir=None, *, name=None, overwrite=False, progress=None):
+        FakeUploadService.calls.append(
+            {"local": local, "remote": remote_dir, "name": name, "overwrite": overwrite}
+        )
+
+
+class FakeClient:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+
+def _patch_resume(monkeypatch, tmp_path) -> None:
+    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    monkeypatch.setattr("baidu_automation.cli.task.build_tasks", lambda settings, **kw: manager)
+    monkeypatch.setattr("baidu_automation.cli.task.build_client", lambda settings: FakeClient())
+    monkeypatch.setattr("baidu_automation.cli.task.DownloadService", FakeDownloadService)
+    monkeypatch.setattr("baidu_automation.cli.task.UploadService", FakeUploadService)
+    FakeDownloadService.calls.clear()
+    FakeUploadService.calls.clear()
+
+
+def test_resume_download_task(tmp_path, monkeypatch):
+    _patch_resume(monkeypatch, tmp_path)
+    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    task = manager.create(TaskType.DOWNLOAD, "/apps/a.bin", str(tmp_path / "out" / "a.bin"))
+    manager.start(task)
+    manager.pause(task, "中断")
+
+    result = runner.invoke(app, ["task", "resume", str(task.id)])
+
+    assert result.exit_code == 0, result.output
+    assert FakeDownloadService.calls[0]["resume"] is True
+    assert manager.get(task.id or 0).status.value == "COMPLETED"
+
+
+def test_resume_upload_task(tmp_path, monkeypatch):
+    _patch_resume(monkeypatch, tmp_path)
+    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    local = tmp_path / "a.bin"
+    local.write_bytes(b"data")
+    task = manager.create(TaskType.UPLOAD, str(local), "/apps/a.bin")
+    manager.start(task)
+    manager.fail(task, "网络错误")
+
+    result = runner.invoke(app, ["task", "resume", str(task.id)])
+
+    assert result.exit_code == 0, result.output
+    assert FakeUploadService.calls[0]["overwrite"] is True
+    assert FakeUploadService.calls[0]["name"] == "a.bin"
+    assert manager.get(task.id or 0).status.value == "COMPLETED"
+
+
+def test_resume_completed_task_is_rejected(tmp_path, monkeypatch):
+    _patch_resume(monkeypatch, tmp_path)
+    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    task = manager.create(TaskType.DOWNLOAD, "/apps/a.bin", str(tmp_path / "a.bin"))
+    manager.start(task)
+    manager.complete(task)
+
+    result = runner.invoke(app, ["task", "resume", str(task.id)])
+
+    assert result.exit_code != 0

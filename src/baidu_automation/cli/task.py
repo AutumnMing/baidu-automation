@@ -104,7 +104,9 @@ def resume_task(
     if task.status == TaskStatus.COMPLETED:
         raise TaskError("任务已完成, 无需恢复")
 
-    manager.resume(task_id)
+    # 必须用 resume 返回的任务对象: 它是状态已流转到 RUNNING 的新实例,
+    # 沿用旧对象后续 complete/fail 会因状态不匹配而失败
+    task = manager.resume(task_id)
 
     with build_client(settings) as client:
         try:

@@ -106,3 +106,93 @@ def test_meta_empty_list_raises():
     api = make_api(lambda request: httpx.Response(200, json={"list": []}))
     with pytest.raises(APIError):
         api.meta("/apps/autobp/missing.txt")
+
+
+def test_list_all_follows_cursor():
+    """cursor 分页: 第二次请求必须用响应里的 cursor 作为 start."""
+    pages = [
+        {"errno": 0, "list": [{"fs_id": 1, "path": "/apps/d/a.txt"}], "has_more": 1, "cursor": 5},
+        {"errno": 0, "list": [{"fs_id": 2, "path": "/apps/d/b.txt"}], "has_more": 0},
+    ]
+    starts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        starts.append(request.url.params.get("start", ""))
+        return httpx.Response(200, json=pages[len(starts) - 1])
+
+    entries = make_api(handler).list_all("/apps/d")
+
+    assert [entry.fs_id for entry in entries] == [1, 2]
+    assert starts == ["0", "5"]
+
+
+def test_list_all_stops_without_cursor():
+    payload = {"errno": 0, "list": [{"fs_id": 1, "path": "/apps/d/a.txt"}], "has_more": 1}
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.params.get("method", ""))
+        return httpx.Response(200, json=payload)
+
+    entries = make_api(handler).list_all("/apps/d")
+
+    # has_more=1 但没有 cursor 时必须停止, 否则会死循环
+    assert len(entries) == 1
+    assert len(calls) == 1
+
+
+def test_create_dir_posts_form():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(dict(request.url.params))
+        seen["body"] = request.content.decode()
+        return httpx.Response(200, json={"errno": 0, "fs_id": 1, "path": "/apps/d/new"})
+
+    result = make_api(handler).create_dir("/apps/d/new")
+
+    assert result["fs_id"] == 1
+    assert seen["method"] == "create"
+    assert "isdir=1" in seen["body"]
+
+
+def test_file_manager_serializes_filelist():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(dict(request.url.params))
+        seen["body"] = request.content.decode()
+        return httpx.Response(200, json={"errno": 0, "info": []})
+
+    make_api(handler).rename("/apps/d/a.txt", "b.txt")
+
+    assert seen["method"] == "filemanager"
+    assert seen["opera"] == "rename"
+    assert "newname" in seen["body"]
+
+
+def test_move_and_copy_include_dest():
+    bodies: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content.decode())
+        return httpx.Response(200, json={"errno": 0, "info": []})
+
+    api = make_api(handler)
+    api.move("/apps/d/a.txt", "/apps/d/sub")
+    api.copy("/apps/d/a.txt", "/apps/d/sub", newname="b.txt")
+
+    assert "dest=" in bodies[0] or "dest" in bodies[0]
+    assert "ondup=fail" in bodies[1]
+
+
+def test_delete_sends_path_list():
+    bodies: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content.decode())
+        return httpx.Response(200, json={"errno": 0, "info": []})
+
+    make_api(handler).delete(["/apps/d/a.txt", "/apps/d/b.txt"])
+
+    assert "a.txt" in bodies[0] and "b.txt" in bodies[0]

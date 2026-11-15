@@ -17,7 +17,7 @@
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
 
-当前版本 `0.1.0`：182 个测试通过（单元 + 真实账号集成），`ruff` 与 `mypy` 无告警。
+当前版本 `0.1.0`：217 个测试通过（单元 + 真实账号集成），覆盖率 90%，`ruff` 与 `mypy` 无告警。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -218,6 +218,10 @@ bd version
 
 ```bash
 .venv/Scripts/python.exe -m pytest
+```
+
+```bash
+.venv/Scripts/python.exe -m pytest --cov=baidu_automation --cov-report=term-missing
 ```
 
 ```bash

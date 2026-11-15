@@ -48,6 +48,18 @@ class FakeFilesAPI:
         self.calls.append(("create_dir", path))
         return {"path": path, "errno": 0}
 
+    def rename(self, path, newname):
+        self.calls.append(("rename", path, newname))
+        return {"errno": 0}
+
+    def move(self, path, dest, *, newname=None):
+        self.calls.append(("move", path, dest))
+        return {"errno": 0}
+
+    def copy(self, path, dest, *, newname=None):
+        self.calls.append(("copy", path, dest))
+        return {"errno": 0}
+
     def delete(self, paths):
         self.calls.append(("delete", list(paths)))
         return {"info": [{"errno": 0, "path": p} for p in paths]}
@@ -142,3 +154,21 @@ def test_info_prints_details(monkeypatch):
     assert "aaa" in result.output
     assert "分片数  : 2" in result.output
     assert fake.files.calls[-1][0] == "meta"
+
+
+def test_rename_move_copy_delegate(monkeypatch):
+    fake = _patch(monkeypatch)
+    runner.invoke(app, ["files", "rename", "/apps/demo/a.txt", "b.txt"])
+    runner.invoke(app, ["files", "move", "/apps/demo/a.txt", "/apps/demo/sub"])
+    runner.invoke(app, ["files", "copy", "/apps/demo/a.txt", "/apps/demo/sub"])
+
+    names = [call[0] for call in fake.files.calls]
+    assert names == ["rename", "move", "copy"]
+
+
+def test_list_empty_directory(monkeypatch):
+    fake = _patch(monkeypatch)
+    fake.files.list_dir = lambda path, **kwargs: []  # type: ignore[method-assign]
+    result = runner.invoke(app, ["files", "list", "/apps/demo"])
+    assert result.exit_code == 0
+    assert "(空)" in result.output
