@@ -238,6 +238,13 @@ bd version
 .venv/Scripts/python.exe -m pytest tests/integration -q -m integration
 ```
 
+端到端验证会用真实账号把 CLI 全链路跑一遍（认证、上传、下载、续传、文件管理、任务），
+结束时自动清理远端与本地测试数据：
+
+```bash
+.venv/Scripts/python.exe scripts/e2e_check.py
+```
+
 ## 故障排查
 
 | 现象 | 原因与处理 |
