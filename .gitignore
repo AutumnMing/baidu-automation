@@ -1,18 +1,47 @@
-# Python
+# ------------------------------------------------------------
+# 一、凭据与密钥（最高优先级，泄露即账号失守）
+# ------------------------------------------------------------
+# 环境变量文件：数据库口令、账号密码等
+.env
+.env.*
+.env.example
+
+# 会话与认证材料：cookie、token、keyring 导出
+*.cookie
+*.cookies
+cookies.json
+session_state.json
+auth_token*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Phase 0 探测脚本的运行态：token.json 内含 access_token 与 refresh_token
+.phase0/
+
+# 文件夹忽视
+.vscode
+
+# ------------------------------------------------------------
+# 二、Python 构建与测试产物
+# ------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *.egg-info/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
 build/
 dist/
 .venv/
 
-# 本地凭据与 Phase 0 运行状态
-.env
-.phase0/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
 
-# 编辑器与系统文件
-.idea/
-.DS_Store
+# ------------------------------------------------------------
+# 三、运行时数据
+# ------------------------------------------------------------
+data/
+downloads/
