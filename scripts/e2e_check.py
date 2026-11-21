@@ -7,6 +7,9 @@
 用法(必须在已登录的终端里运行):
     .venv/Scripts/python.exe scripts/e2e_check.py
 
+多账户场景可用 BD_ACCOUNT 指定账户:
+    BD_ACCOUNT=work .venv/Scripts/python.exe scripts/e2e_check.py
+
 脚本只在应用目录下创建临时子目录, 结束时删除; 失败时也会尽力清理。
 """
 

@@ -156,6 +156,44 @@ def test_ensure_valid_refreshes_when_near_expiry(tmp_path):
     assert stored.refresh_token == "127.new"
 
 
+def test_refresh_reuses_token_written_by_other_process(tmp_path):
+    oauth = StubOAuth(refresh_token=NEW_TOKEN)
+    service = make_service(tmp_path, oauth)
+    previous = TokenData(access_token="126.old", refresh_token="127.old", expires_at=1_000_100)
+    service.store.save(
+        TokenData(access_token="126.fresh", refresh_token="127.fresh", expires_at=2_000_000)
+    )
+
+    data = service.refresh(previous=previous)
+
+    assert data.access_token == "126.fresh"
+    assert oauth.refresh_calls == 0
+
+
+def test_refresh_failure_keeps_token_written_by_other_process(tmp_path):
+    oauth = StubOAuth(refresh_error=AuthenticationError("invalid_grant"))
+    service = make_service(tmp_path, oauth)
+    service.store.save(
+        TokenData(access_token="126.old", refresh_token="127.old", expires_at=1_000_100)
+    )
+    original_refresh = oauth.refresh
+
+    def refresh_after_other_process(**kwargs):
+        service.store.save(
+            TokenData(access_token="126.newer", refresh_token="127.newer", expires_at=2_000_000)
+        )
+        return original_refresh(**kwargs)
+
+    oauth.refresh = refresh_after_other_process  # type: ignore[method-assign]
+
+    with pytest.raises(AuthenticationError):
+        service.refresh()
+
+    stored = service.store.load()
+    assert stored is not None
+    assert stored.access_token == "126.newer"
+
+
 def test_refresh_failure_clears_store(tmp_path):
     oauth = StubOAuth(refresh_error=AuthenticationError("invalid_grant"))
     service = make_service(tmp_path, oauth)

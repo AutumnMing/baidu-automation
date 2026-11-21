@@ -5,14 +5,15 @@ from __future__ import annotations
 import typer
 
 from baidu_automation.adapters.baidu.client import BaiduClient
-from baidu_automation.adapters.baidu.models import DeviceCodeResponse
+from baidu_automation.adapters.baidu.models import DeviceCodeResponse, UserInfo
 from baidu_automation.cli.deps import build_client, current_settings
 from baidu_automation.core.config import Settings
 from baidu_automation.core.constants import DEFAULT_SCOPE, OAUTH_BASE
-from baidu_automation.core.exceptions import BaiduAutomationError
+from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 from baidu_automation.services.auth_service import REFRESH_AHEAD_SECONDS, AuthService
 from baidu_automation.services.user_service import UserService
-from baidu_automation.storage.token_store import TokenData
+from baidu_automation.storage.profile_store import ProfileStore
+from baidu_automation.storage.token_store import TokenData, TokenStore
 
 auth_app = typer.Typer(help="登录、状态查询与退出登录", no_args_is_help=True)
 
@@ -46,15 +47,32 @@ def _show_device_code(device: DeviceCodeResponse) -> None:
     typer.echo("=" * 56)
 
 
-def _report_account(settings: Settings, token: TokenData) -> None:
-    """登录后回显账号, 便于确认授权的是目标账号."""
+def _report_account(settings: Settings, token: TokenData) -> UserInfo | None:
+    """登录后回显账号并返回账号信息, 便于确认授权的是目标账号."""
     try:
         with BaiduClient(settings, access_token=token.access_token) as client:
             user = UserService(client).info()
     except BaiduAutomationError:
         typer.echo("登录成功(未能查询账号信息)")
-        return
+        return None
     typer.echo(f"登录成功: {user.baidu_name}(uk={user.uk})")
+    return user
+
+
+def _bind_account(settings: Settings, user: UserInfo, *, force: bool) -> None:
+    """把账户档与百度账号绑定; 冲突时丢弃刚写入的令牌."""
+    try:
+        ProfileStore(settings.user_config_dir).bind(
+            settings.profile_name,
+            uk=user.uk,
+            baidu_name=user.baidu_name,
+            app_name=settings.app_name or "",
+            force=force,
+        )
+    except ConfigError:
+        # 令牌已经覆盖原文件, 冲突时清掉, 避免后续命令误用错误账号
+        TokenStore.default(settings).clear()
+        raise
 
 
 @auth_app.command("login")
@@ -63,12 +81,14 @@ def login(
     use_code: bool = typer.Option(
         False, "--code", help="授权码模式(强制输入账号密码, 便于指定账号)"
     ),
+    force: bool = typer.Option(False, "--force", help="账户档已绑定其他百度账号时强制改绑"),
 ) -> None:
     """登录百度账号并保存令牌.
 
     多账号场景建议使用 --code: 授权页会强制输入账号密码, 不使用浏览器已有登录态。
     """
     settings = current_settings(ctx)
+    typer.echo(f"账户: {settings.profile_name}")
     service = AuthService(settings)
     try:
         if use_code:
@@ -83,7 +103,9 @@ def login(
     finally:
         service.close()
 
-    _report_account(settings, token)
+    user = _report_account(settings, token)
+    if user is not None:
+        _bind_account(settings, user, force=force)
     typer.echo(f"scope={token.scope}")
     typer.echo(f"令牌已保存到 {service.store.path}")
 
@@ -110,9 +132,10 @@ def status(
         raise typer.Exit(code=1)
 
     days = state.expires_in_seconds // 86400
-    typer.echo("已登录")
+    typer.echo(f"已登录 (账户: {settings.profile_name})")
     typer.echo(f"  scope     : {state.scope or '(未记录)'}")
     typer.echo(f"  剩余有效期: {days} 天")
+    typer.echo(f"  配置目录  : {settings.profile_dir}")
     typer.echo(f"  令牌文件  : {path}")
     if state.expired:
         typer.echo("  注意      : 令牌已过期, 下次调用会自动尝试刷新")
@@ -134,4 +157,4 @@ def logout(ctx: typer.Context) -> None:
         service.logout()
     finally:
         service.close()
-    typer.echo("已退出登录, 本地令牌已删除")
+    typer.echo(f"已退出登录 (账户: {settings.profile_name}), 本地令牌已删除")

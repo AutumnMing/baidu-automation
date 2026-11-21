@@ -17,7 +17,7 @@
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
 
-当前版本 `0.1.0`：217 个测试通过（单元 + 真实账号集成），覆盖率 90%，`ruff` 与 `mypy` 无告警。
+当前版本 `0.1.0`：287 个测试通过（单元 + 真实账号集成），覆盖率 89%，`ruff` 与 `mypy` 无告警。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -51,6 +51,10 @@ cp .env.example .env
 | `BD_APP_ID` | 可选，用于下载源接口 |
 | `BD_ALLOW_ARBITRARY_PATH` | 可选，是否允许访问应用目录以外的路径，默认 `true` |
 | `BD_MAX_CONCURRENCY` | 可选，批量传输并发数，默认 `4` |
+| `BD_ACCOUNT` | 可选，默认账户别名；不填时取 `active_profile`，再缺省为 `default` |
+| `BD_VERIFY_ACCOUNT` | 可选，是否校验令牌与账户档绑定的账号一致，默认 `true` |
+| `BD_DOWNLOAD_ROOT` | 可选，下载根目录；设置后自动追加账户子目录 |
+| `BD_USER_CONFIG_DIR` | 可选，配置根目录，默认 `%LOCALAPPDATA%\baidu-automation` |
 
 配置优先级：命令行参数 > 环境变量 / `.env` > `config/default.toml` > 代码默认值。
 
@@ -64,7 +68,7 @@ bd config check
 
 ## 命令
 
-认证（令牌用 Windows DPAPI 加密后存放于用户配置目录）：
+认证（令牌用 Windows DPAPI 加密后存放于账户目录）：
 
 ```bash
 bd auth login
@@ -78,18 +82,47 @@ bd auth status
 bd auth logout
 ```
 
-**多账号**：设备码授权会沿用浏览器当前登录的百度账号。要指定授权哪个账号，改用授权码模式
-——它会加 `force_login=1`，强制在授权页输入账号密码：
+### 多账户
+
+每个百度账号保存在独立目录 `profiles/<别名>/` 中，令牌、任务库与日志互不共享。
+用 `--account`（或环境变量 `BD_ACCOUNT`）选择账户，不指定时为 `default`：
 
 ```bash
-bd auth login --code
+bd --account work auth login --code
 ```
 
 ```bash
-bd auth status --remote
+BD_ACCOUNT=work bd files list
 ```
 
-`--remote` 会联网查询当前令牌对应的账号名，用来确认授权的是不是目标账号。
+`--code` 会加 `force_login=1`，强制在授权页输入账号密码，便于明确指定账号。
+登录成功后会把账号 `uk` 写入账户档；后续命令若发现令牌与账户档不符会直接报错，
+避免误用其他账号的令牌。
+
+账户管理：
+
+```bash
+bd account list
+```
+
+```bash
+bd account use work
+```
+
+```bash
+bd account current
+```
+
+```bash
+bd account rename work job
+```
+
+```bash
+bd account remove work --purge --yes
+```
+
+`bd auth status --remote` 会联网查询当前令牌对应的账号名，用来确认授权的是不是目标账号。
+旧版本的 `token.dat` 与 `tasks.db` 会在首次运行 CLI 时自动迁移到 `profiles/default/`。
 
 账号与容量：
 
@@ -185,7 +218,8 @@ bd task cancel 3
 bd task resume 3
 ```
 
-进程异常退出后，下次执行传输或 `bd task resume` 会把中断的任务标为 `PAUSED`。
+进程异常退出后，下次执行传输或 `bd task resume` 会把中断的任务标为 `PAUSED`；
+如果任务仍由另一个存活进程持有（例如另一个终端正在跑），则保持原状。
 下载任务支持从已下载部分继续；上传任务会重新上传（官方协议不保留上传会话）。
 
 批量传输默认并发 4，可用 `--concurrency` 或配置项 `max_concurrency` 调整：
@@ -276,7 +310,7 @@ bd version
 
 | 现象 | 原因与处理 |
 |---|---|
-| 错误: 尚未登录 | 先执行 `bd auth login`；多账号用 `bd auth login --code` |
+| 错误: 尚未登录 | 先执行 `bd auth login -a <别名>`；`bd account list` 可查看已有账户 |
 | errno 20016 / 20017 | 令牌过期或失效，重新登录 |
 | errno 20012 | 触发限流，降低 `--concurrency` 或稍后重试 |
 | errno 20013 | 应用没有该接口权限，需在开放平台重新申请 |
@@ -285,8 +319,10 @@ bd version
 | errno 31064 | 上传路径错误，需位于 `/apps/{appname}` 下 |
 | errno 31360 | 下载链接过期（dlink 8 小时），重新执行即可 |
 | 应用目录不存在 | 首次上传时自动创建；`files list` 会回落到根目录 |
-| 令牌文件损坏 | 删除 `%LOCALAPPDATA%\baidu-automation\token.dat` 后重新登录 |
+| 令牌文件损坏 | 删除 `%LOCALAPPDATA%\baidu-automation\profiles\<账户>\token.dat`，或执行 `bd account remove <账户>` 后重新登录 |
+| 令牌与账户档绑定的账号不一致 | 该账户档上次绑定的是别的百度账号；重新登录目标账户，或确认后加 `--force` 改绑 |
 | 任务一直 PAUSED | 上次进程中断，执行 `bd task resume <id>` |
+| 旧数据未迁移 | 目标目录已存在同名文件；手工确认后删除其一，再运行 `bd account list` 触发迁移 |
 | 远端路径超出应用目录范围 | `allow_arbitrary_path` 为 `false` 时的本地校验；确认要访问其他目录就设为 `true` |
 
 ## 文档
@@ -295,3 +331,4 @@ bd version
 - [docs/Baidu-api-reference.md](docs/Baidu-api-reference.md)：官方 API 参考（含实测修正）
 - [docs/phase0-results.md](docs/phase0-results.md)：Phase 0 实测结果
 - [docs/设备码授权.md](docs/设备码授权.md)：设备码授权流程
+- [docs/多账户隔离设计.md](docs/多账户隔离设计.md)：多账户隔离方案与实施计划

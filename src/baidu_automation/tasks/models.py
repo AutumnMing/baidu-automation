@@ -24,6 +24,8 @@ class Task:
     transferred: int = 0
     status: TaskStatus = TaskStatus.PENDING
     error: str = ""
+    # 持有该任务的进程 ID, 用于区分"本进程仍在运行"与"上次进程已退出"
+    owner_pid: int = 0
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
 
@@ -47,6 +49,7 @@ class Task:
             "transferred": self.transferred,
             "status": self.status.value,
             "error": self.error,
+            "owner_pid": self.owner_pid,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "percent": round(self.percent, 1),

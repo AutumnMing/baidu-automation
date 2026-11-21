@@ -75,14 +75,26 @@ class DownloadService:
             )
         return results
 
-    @staticmethod
     def local_path(
+        self,
         remote_path: str,
         local_dir: str | Path | None = None,
         name: str | None = None,
     ) -> Path:
-        """计算本地落盘路径."""
-        directory = Path(local_dir).expanduser() if local_dir else Path.cwd()
+        """计算本地落盘路径.
+
+        优先级: 显式目录 > download_root/<账户> > 当前目录.
+        账户子目录避免不同账号的同名文件互相续传或覆盖。
+        """
+        if local_dir is not None:
+            directory = Path(local_dir).expanduser()
+        else:
+            root = self._client.settings.download_root
+            directory = (
+                root.expanduser() / self._client.settings.profile_name
+                if root is not None
+                else Path.cwd()
+            )
         filename = name or PurePosixPath(remote_path).name
         if not filename:
             raise ConfigError("无法从远端路径推断文件名, 请用 --name 指定", detail=remote_path)

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     transferred INTEGER NOT NULL DEFAULT 0,
     status      TEXT NOT NULL,
     error       TEXT NOT NULL DEFAULT '',
+    owner_pid   INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
@@ -40,7 +41,7 @@ class TaskStore:
     @classmethod
     def default(cls, settings: Settings | None = None) -> TaskStore:
         settings = settings or get_settings()
-        return cls(settings.user_config_dir / "tasks.db")
+        return cls(settings.profile_dir / "tasks.db")
 
     @property
     def path(self) -> Path:
@@ -52,6 +53,12 @@ class TaskStore:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with closing(self._connect()) as conn:
                 conn.executescript(_SCHEMA)
+                # 旧库没有 owner_pid 列, 幂等补齐
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
+                if "owner_pid" not in columns:
+                    conn.execute(
+                        "ALTER TABLE tasks ADD COLUMN owner_pid INTEGER NOT NULL DEFAULT 0"
+                    )
                 conn.commit()
         except sqlite3.Error as exc:
             raise StorageError("初始化任务库失败", detail=str(exc)) from exc
@@ -62,7 +69,8 @@ class TaskStore:
             with closing(self._connect()) as conn:
                 cursor = conn.execute(
                     "INSERT INTO tasks (type, source, target, size, transferred, status,"
-                    " error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " error, owner_pid, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         task.type.value,
                         task.source,
@@ -71,6 +79,7 @@ class TaskStore:
                         task.transferred,
                         task.status.value,
                         task.error,
+                        task.owner_pid,
                         task.created_at,
                         task.updated_at,
                     ),
@@ -87,13 +96,14 @@ class TaskStore:
         try:
             with closing(self._connect()) as conn:
                 conn.execute(
-                    "UPDATE tasks SET size=?, transferred=?, status=?, error=?, updated_at=?"
-                    " WHERE id=?",
+                    "UPDATE tasks SET size=?, transferred=?, status=?, error=?, owner_pid=?,"
+                    " updated_at=? WHERE id=?",
                     (
                         task.size,
                         task.transferred,
                         task.status.value,
                         task.error,
+                        task.owner_pid,
                         task.updated_at,
                         task.id,
                     ),
@@ -150,6 +160,7 @@ def _row_to_task(row: sqlite3.Row) -> Task:
         transferred=int(row["transferred"]),
         status=TaskStatus(row["status"]),
         error=str(row["error"]),
+        owner_pid=int(row["owner_pid"]),
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
     )

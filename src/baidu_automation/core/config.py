@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,15 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
-from baidu_automation.core.constants import APP_NAME, DEFAULT_CONFIG_FILE, ENV_PREFIX
+from baidu_automation.core.constants import (
+    ACCOUNT_ALIAS_PATTERN,
+    ACTIVE_PROFILE_FILE,
+    APP_NAME,
+    DEFAULT_ACCOUNT,
+    DEFAULT_CONFIG_FILE,
+    ENV_PREFIX,
+    PROFILES_DIR_NAME,
+)
 from baidu_automation.core.exceptions import ConfigError
 
 # 仓库内没有默认配置时跳过 TOML 源(例如安装后的非源码运行环境)
@@ -53,6 +62,12 @@ class Settings(BaseSettings):
     user_config_dir: Path = Field(
         default_factory=lambda: Path(_user_config_dir(APP_NAME, appauthor=False))
     )
+    # 账户别名, 对应环境变量 BD_ACCOUNT; 为空时由 resolve_account() 兜底
+    account: str | None = None
+    # 是否校验令牌归属与账户档绑定一致
+    verify_account: bool = True
+    # 下载根目录; 设置后自动追加账户子目录, 显式 --local 仍优先
+    download_root: Path | None = None
 
     @classmethod
     def settings_customise_sources(
@@ -75,6 +90,30 @@ class Settings(BaseSettings):
     def app_dir(self) -> str | None:
         """应用在网盘中的目录, 未配置应用名时为 None."""
         return f"/apps/{self.app_name}" if self.app_name else None
+
+    @property
+    def profile_name(self) -> str:
+        """账户别名, 未指定时为 default; 非法别名会抛 ConfigError."""
+        return normalize_account(self.account)
+
+    @property
+    def profile_dir(self) -> Path:
+        """该账户的配置目录."""
+        return self.user_config_dir / PROFILES_DIR_NAME / self.profile_name
+
+    @property
+    def log_dir(self) -> Path:
+        """该账户的日志目录.
+
+        放在 profiles/ 之外: 日志文件由当前进程长期持有句柄,
+        放在账户目录内会导致 Windows 上无法重命名或删除该账户目录。
+        """
+        return self.user_config_dir / "logs" / self.profile_name
+
+    def with_account(self, account: str | None) -> Settings:
+        """返回指定账户的配置副本, 不修改全局单例."""
+        normalized = DEFAULT_ACCOUNT if account is None else normalize_account(account)
+        return self.model_copy(update={"account": normalized})
 
     @property
     def is_configured(self) -> bool:
@@ -123,7 +162,53 @@ class Settings(BaseSettings):
             "auto_refresh": self.auto_refresh,
             "allow_arbitrary_path": self.allow_arbitrary_path,
             "user_config_dir": str(self.user_config_dir),
+            "account": self.profile_name,
+            "profile_dir": str(self.profile_dir),
+            "verify_account": self.verify_account,
+            "download_root": str(self.download_root) if self.download_root else None,
         }
+
+
+_ACCOUNT_RE = re.compile(ACCOUNT_ALIAS_PATTERN)
+
+
+def normalize_account(account: str | None) -> str:
+    """规范化账户别名; 空值回落为 default, 非法值抛 ConfigError."""
+    if account is None:
+        return DEFAULT_ACCOUNT
+    alias = account.strip().lower()
+    if not alias:
+        return DEFAULT_ACCOUNT
+    if not _ACCOUNT_RE.fullmatch(alias):
+        raise ConfigError(
+            "账户别名不合法",
+            detail=f"{account!r}; 只允许小写字母、数字、下划线与连字符, 长度 1-32",
+        )
+    return alias
+
+
+def read_active_profile(user_config_dir: Path) -> str | None:
+    """读取 active_profile 文件; 不存在或内容非法时返回 None."""
+    path = user_config_dir / ACTIVE_PROFILE_FILE
+    try:
+        content = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not content:
+        return None
+    try:
+        return normalize_account(content)
+    except ConfigError:
+        return None
+
+
+def resolve_account(account: str | None, settings: Settings) -> str:
+    """按 命令行 > 环境变量 > active_profile > default 解析账户别名."""
+    if account:
+        return normalize_account(account)
+    if settings.account:
+        return normalize_account(settings.account)
+    return read_active_profile(settings.user_config_dir) or DEFAULT_ACCOUNT
 
 
 @lru_cache(maxsize=1)

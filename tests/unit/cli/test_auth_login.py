@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from baidu_automation.adapters.baidu.models import DeviceCodeResponse, UserInfo
 from baidu_automation.cli.app import app
+from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.token_store import TokenData
 
 runner = CliRunner()
@@ -90,6 +91,53 @@ def test_device_login_without_account_info(monkeypatch):
     assert "未能查询账号信息" in result.output
 
 
+def test_login_binds_account_to_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    _patch(monkeypatch)
+
+    result = runner.invoke(app, ["auth", "login"])
+
+    assert result.exit_code == 0
+    meta = ProfileStore(tmp_path).load("default")
+    assert meta is not None
+    assert meta.uk == 892640217
+    assert meta.baidu_name == "测测"
+
+
+def test_login_rejects_rebinding_other_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    _patch(monkeypatch)
+    store = ProfileStore(tmp_path)
+    store.bind("default", uk=111, baidu_name="其他账号")
+
+    result = runner.invoke(app, ["auth", "login"])
+
+    assert result.exit_code != 0
+    assert store.load("default").uk == 111  # type: ignore[union-attr]
+
+
+def test_login_force_rebinds_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    _patch(monkeypatch)
+    store = ProfileStore(tmp_path)
+    store.bind("default", uk=111, baidu_name="其他账号")
+
+    result = runner.invoke(app, ["auth", "login", "--force"])
+
+    assert result.exit_code == 0
+    assert store.load("default").uk == 892640217  # type: ignore[union-attr]
+
+
+def test_login_without_account_info_skips_binding(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    _patch(monkeypatch, user_fail=True)
+
+    result = runner.invoke(app, ["auth", "login"])
+
+    assert result.exit_code == 0
+    assert ProfileStore(tmp_path).load("default") is None
+
+
 def test_code_login_prompts_for_code(monkeypatch):
     _patch(monkeypatch)
     result = runner.invoke(app, ["auth", "login", "--code"], input="c0de1234\n")
@@ -104,7 +152,7 @@ def test_status_remote_shows_account(monkeypatch, tmp_path):
     monkeypatch.setenv("BD_APP_SECRET", "sk")
     from baidu_automation.storage.token_store import TokenStore
 
-    TokenStore(tmp_path / "token.dat").save(
+    TokenStore(tmp_path / "profiles" / "default" / "token.dat").save(
         TokenData(
             access_token="a", refresh_token="r", scope="basic netdisk", expires_at=1_900_000_000
         )

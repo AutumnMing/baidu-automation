@@ -35,6 +35,13 @@ API_TIMEOUT = 30.0
 # 环境变量前缀, 对应 BD_APP_KEY / BD_APP_SECRET 等
 ENV_PREFIX = "BD_"
 
+# 账户(profile)相关
+DEFAULT_ACCOUNT = "default"
+PROFILES_DIR_NAME = "profiles"
+ACTIVE_PROFILE_FILE = "active_profile"
+# 账户别名限制: 小写字母或数字开头, 其后只允许小写字母、数字、下划线与连字符
+ACCOUNT_ALIAS_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,31}$"
+
 # 日志脱敏: 需要遮蔽的键名
 SENSITIVE_KEYS = (
     "access_token",

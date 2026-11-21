@@ -26,6 +26,7 @@ _TOKEN_LITERAL = re.compile(r"\b(?:\d{3}\.[A-Za-z0-9._-]{20,}|xpan-[A-Za-z0-9._-
 _FORMAT = (
     "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
     "<level>{level: <8}</level> | "
+    "<magenta>{extra[account]}</magenta> | "
     "<cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>"
 )
 
@@ -47,9 +48,12 @@ def setup_logging(
     *,
     log_file: Path | None = None,
     colorize: bool | None = None,
+    account: str | None = None,
 ) -> None:
     """初始化日志. 重复调用会先移除已有 handler."""
     logger.remove()
+    # 账户字段用于区分多账户日志; 未指定时占位, 保证格式统一
+    logger.configure(extra={"account": account or "-"})
     logger.add(
         sys.stderr,
         level=level.upper(),
@@ -58,17 +62,21 @@ def setup_logging(
         colorize=colorize,
     )
     if log_file is not None:
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        logger.add(
-            log_file,
-            level=level.upper(),
-            format=_FORMAT,
-            filter=_redaction_filter,
-            encoding="utf-8",
-            rotation="10 MB",
-            retention=5,
-            enqueue=False,
-        )
+        try:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            logger.add(
+                log_file,
+                level=level.upper(),
+                format=_FORMAT,
+                filter=_redaction_filter,
+                encoding="utf-8",
+                rotation="10 MB",
+                retention=5,
+                enqueue=False,
+            )
+        except OSError as exc:
+            # 日志目录不可写时退回控制台, 不影响主流程
+            logger.warning("日志文件不可写, 仅输出到控制台: {} ({})", log_file, exc)
 
 
 def get_logger():

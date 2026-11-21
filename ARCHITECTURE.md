@@ -133,6 +133,7 @@ baidu-automation/
 │       │   ├── app.py
 │       │   ├── deps.py
 │       │   ├── auth.py
+│       │   ├── account.py
 │       │   ├── user.py
 │       │   ├── files.py
 │       │   ├── upload.py
@@ -145,6 +146,8 @@ baidu-automation/
 │       │   ├── exceptions.py
 │       │   ├── logging.py
 │       │   ├── constants.py
+│       │   ├── lock.py
+│       │   ├── process.py
 │       │   └── enums.py
 │       │
 │       ├── services/
@@ -158,7 +161,9 @@ baidu-automation/
 │       ├── storage/
 │       │   ├── __init__.py
 │       │   ├── token_store.py
-│       │   └── task_store.py
+│       │   ├── task_store.py
+│       │   ├── profile_store.py
+│       │   └── migrator.py
 │       │
 │       └── tasks/
 │           ├── __init__.py
@@ -360,13 +365,19 @@ Service 不应直接拼接 HTTP 请求，也不应承担终端 UI 展示逻辑�
 |---|---|
 | `token_store.py` | 令牌加密落盘：Windows 用 DPAPI，其他平台降级为 0600 文件 |
 | `task_store.py` | 上传下载任务记录的持久化查询和更新 |
+| `profile_store.py` | 账户档元数据(`profile.toml`)的读写、身份绑定、枚举与生命周期 |
+| `migrator.py` | 旧版本根目录数据到 `profiles/default/` 的幂等迁移 |
 
 建议：
 
+-   多账户：每个账户一个配置档目录 `profiles/<别名>/`，内含
+    `token.dat`、`tasks.db`、`profile.toml` 与 `token.lock`；日志单独放在
+    `logs/<别名>/bd.log`，避免日志句柄阻塞账户目录的重命名与删除。
+    账户由全局选项 `--account` 或环境变量 `BD_ACCOUNT` 选择，缺省为 `default`。
 -   Token：已实现 Windows DPAPI(`CryptProtectData`) 加密落盘，文件位于
-    `%LOCALAPPDATA%\baidu-automation\token.dat`；非 Windows 平台降级为 0600 明文并提示风险。
+    `%LOCALAPPDATA%\baidu-automation\profiles\<账户>\token.dat`；非 Windows 平台降级为 0600 明文并提示风险。
 -   配置：使用 TOML + 环境变量，无需额外的本地配置库。
--   任务：使用 SQLite。
+-   任务：使用 SQLite，每个账户一份独立任务库。
 -   不将 Token 或 Client Secret 明文写入普通配置文件或 Git 仓库。
 
 ### 4.7 `tasks/`：任务管理层
@@ -493,6 +504,11 @@ Baidu <模块> <操作> [参数]
 | `auth login` | 用户授权登录 | P0 |
 | `auth status` | 查看认证状态 | P0 |
 | `auth logout` | 退出登录 | P0 |
+| `account list` | 列出账户与令牌状态 | P0 |
+| `account current` | 查看当前生效账户 | P0 |
+| `account use` | 设置默认账户 | P1 |
+| `account rename` | 重命名账户 | P1 |
+| `account remove` | 注销/删除账户 | P1 |
 | `user info` | 用户信息 | P1 |
 | `quota` | 网盘容量 | P1 |
 | `files list` | 文件列表 | P0 |

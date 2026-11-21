@@ -82,3 +82,8 @@ ignore_missing_imports = true
 # 该模块在运行时已按平台守卫, 这里避免在 Linux CI 上误报
 module = "baidu_automation.storage.token_store"
 disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+# 同上: 进程存活检测在 Windows 分支使用 ctypes.WinDLL
+module = "baidu_automation.core.process"
+disable_error_code = ["attr-defined"]

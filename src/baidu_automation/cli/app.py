@@ -8,21 +8,24 @@ from __future__ import annotations
 import typer
 
 from baidu_automation import __version__
+from baidu_automation.cli.account import account_app
 from baidu_automation.cli.auth import auth_app
 from baidu_automation.cli.download import download_app
 from baidu_automation.cli.files import files_app
 from baidu_automation.cli.task import task_app
 from baidu_automation.cli.upload import upload_app
 from baidu_automation.cli.user import user_app
-from baidu_automation.core.config import Settings, get_settings
+from baidu_automation.core.config import Settings, get_settings, resolve_account
 from baidu_automation.core.constants import APP_NAME, DESCRIPTION
 from baidu_automation.core.exceptions import BaiduAutomationError
 from baidu_automation.core.logging import setup_logging
+from baidu_automation.storage.migrator import StorageMigrator
 
 app = typer.Typer(help=DESCRIPTION, no_args_is_help=True, add_completion=False)
 config_app = typer.Typer(help="查看与检查本地配置", no_args_is_help=True)
 app.add_typer(config_app, name="config")
 app.add_typer(auth_app, name="auth")
+app.add_typer(account_app, name="account")
 app.add_typer(user_app, name="user")
 app.add_typer(files_app, name="files")
 app.add_typer(upload_app, name="upload")
@@ -48,10 +51,22 @@ def main(
         help="显示版本号并退出",
     ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="输出 DEBUG 级别日志"),
+    account: str | None = typer.Option(
+        None,
+        "--account",
+        "-a",
+        help="账户别名, 缺省依次取 BD_ACCOUNT / active_profile / default",
+    ),
 ) -> None:
     """百度网盘自动化 CLI."""
     settings = get_settings()
-    setup_logging("DEBUG" if verbose else settings.log_level)
+    settings = settings.with_account(resolve_account(account, settings))
+    setup_logging(
+        "DEBUG" if verbose else settings.log_level,
+        log_file=settings.log_dir / "bd.log",
+        account=settings.profile_name,
+    )
+    StorageMigrator.migrate(settings)
     ctx.obj = settings
 
 

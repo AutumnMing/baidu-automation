@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from typer.testing import CliRunner
 
@@ -14,9 +15,14 @@ from baidu_automation.tasks.states import TaskType
 runner = CliRunner()
 
 
+def _task_db(tmp_path) -> Path:
+    """默认账户的任务库路径."""
+    return tmp_path / "profiles" / "default" / "tasks.db"
+
+
 def _setup(tmp_path, monkeypatch) -> TaskManager:
     monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
-    return TaskManager(TaskStore(tmp_path / "tasks.db"))
+    return TaskManager(TaskStore(_task_db(tmp_path)))
 
 
 def test_list_empty(tmp_path, monkeypatch):
@@ -114,7 +120,7 @@ class FakeClient:
 
 
 def _patch_resume(monkeypatch, tmp_path) -> None:
-    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    manager = TaskManager(TaskStore(_task_db(tmp_path)))
     monkeypatch.setattr("baidu_automation.cli.task.build_tasks", lambda settings, **kw: manager)
     monkeypatch.setattr("baidu_automation.cli.task.build_client", lambda settings: FakeClient())
     monkeypatch.setattr("baidu_automation.cli.task.DownloadService", FakeDownloadService)
@@ -125,7 +131,7 @@ def _patch_resume(monkeypatch, tmp_path) -> None:
 
 def test_resume_download_task(tmp_path, monkeypatch):
     _patch_resume(monkeypatch, tmp_path)
-    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    manager = TaskManager(TaskStore(_task_db(tmp_path)))
     task = manager.create(TaskType.DOWNLOAD, "/apps/a.bin", str(tmp_path / "out" / "a.bin"))
     manager.start(task)
     manager.pause(task, "中断")
@@ -139,7 +145,7 @@ def test_resume_download_task(tmp_path, monkeypatch):
 
 def test_resume_upload_task(tmp_path, monkeypatch):
     _patch_resume(monkeypatch, tmp_path)
-    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    manager = TaskManager(TaskStore(_task_db(tmp_path)))
     local = tmp_path / "a.bin"
     local.write_bytes(b"data")
     task = manager.create(TaskType.UPLOAD, str(local), "/apps/a.bin")
@@ -156,7 +162,7 @@ def test_resume_upload_task(tmp_path, monkeypatch):
 
 def test_resume_completed_task_is_rejected(tmp_path, monkeypatch):
     _patch_resume(monkeypatch, tmp_path)
-    manager = TaskManager(TaskStore(tmp_path / "tasks.db"))
+    manager = TaskManager(TaskStore(_task_db(tmp_path)))
     task = manager.create(TaskType.DOWNLOAD, "/apps/a.bin", str(tmp_path / "a.bin"))
     manager.start(task)
     manager.complete(task)

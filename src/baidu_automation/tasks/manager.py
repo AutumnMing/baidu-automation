@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from datetime import datetime
 
 from baidu_automation.core.exceptions import TaskError
+from baidu_automation.core.process import pid_alive
 from baidu_automation.storage.task_store import TaskStore
 from baidu_automation.tasks.models import Task
 from baidu_automation.tasks.states import (
@@ -86,6 +88,8 @@ class TaskManager:
         return task
 
     def start(self, task: Task) -> Task:
+        # 记录持有者, 供其他进程判断该 RUNNING 任务是否仍然有效
+        task.owner_pid = os.getpid()
         return self.transition(task, TaskStatus.RUNNING)
 
     def complete(self, task: Task, *, transferred: int | None = None) -> Task:
@@ -124,14 +128,20 @@ class TaskManager:
     # --- 恢复
 
     def recover(self) -> list[Task]:
-        """把上次进程中断的 RUNNING 任务标为 PAUSED, 返回这些任务."""
-        interrupted = self._store.list(status=TaskStatus.RUNNING, limit=1000)
-        for task in interrupted:
+        """把上次进程中断的 RUNNING 任务标为 PAUSED, 返回这些任务.
+
+        持有进程仍存活的任务(例如另一个终端正在跑)保持原状。
+        """
+        interrupted: list[Task] = []
+        for task in self._store.list(status=TaskStatus.RUNNING, limit=1000):
+            if pid_alive(task.owner_pid):
+                continue
             self.transition(
                 task,
                 TaskStatus.PAUSED,
                 error="上次运行未完成, 可执行 bd task resume 恢复",
             )
+            interrupted.append(task)
         return interrupted
 
     def resume(self, task_id: int) -> Task:

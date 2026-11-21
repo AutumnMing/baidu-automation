@@ -12,6 +12,7 @@ from baidu_automation.api.auth import OAuthAPI
 from baidu_automation.core.config import Settings, get_settings
 from baidu_automation.core.constants import DEVICE_POLL_MIN_INTERVAL
 from baidu_automation.core.exceptions import APIError, AuthenticationError
+from baidu_automation.core.lock import FileLock
 from baidu_automation.core.logging import get_logger
 from baidu_automation.storage.token_store import TokenData, TokenStore
 
@@ -110,28 +111,49 @@ class AuthService:
                     raise AuthenticationError("访问令牌已过期, 且配置为不自动刷新, 请重新授权")
                 logger.warning("令牌即将过期, 但已关闭自动刷新")
                 return data
-            return self.refresh()
+            return self.refresh(previous=data)
         return data
 
-    def refresh(self) -> TokenData:
-        """刷新访问令牌; 失败时清除本地令牌并提示重新授权."""
-        data = self.store.load()
-        if data is None:
-            raise AuthenticationError("尚未登录, 请执行 bd auth login")
+    def refresh(self, *, previous: TokenData | None = None) -> TokenData:
+        """刷新访问令牌.
+
+        在账户级文件锁内执行: 多个进程同时刷新时, 后拿到锁的进程会复用
+        前一个进程写入的新令牌, 避免争抢一次性 refresh_token。
+        """
+        with FileLock(self.store.path.with_name("token.lock")):
+            data = self.store.load()
+            if data is None:
+                raise AuthenticationError("尚未登录, 请执行 bd auth login")
+            if (
+                previous is not None
+                and previous.access_token
+                and data.access_token != previous.access_token
+                and (not data.expires_at or data.expires_at > int(self._clock()))
+            ):
+                # 其他进程已经完成刷新, 直接复用
+                return data
+            return self._refresh_locked(data)
+
+    def _refresh_locked(self, data: TokenData) -> TokenData:
+        """已持有文件锁时的实际刷新流程."""
         if not data.refresh_token:
             self.store.clear()
             raise AuthenticationError("本地没有 refresh_token, 请重新执行 bd auth login")
 
         client_id, client_secret = self.settings.require_credentials()
+        snapshot = data.refresh_token
         try:
             token = self.oauth.refresh(
                 client_id=client_id,
                 client_secret=client_secret,
-                refresh_token=data.refresh_token,
+                refresh_token=snapshot,
             )
         except (AuthenticationError, APIError) as exc:
-            # 官方约定: 刷新失败后旧 refresh_token 立即失效, 只能重新授权
-            self.store.clear()
+            # 官方约定: 刷新失败后旧 refresh_token 立即失效, 只能重新授权。
+            # 只有磁盘上的值仍是本次尝试的值时才清除, 避免误删其他进程的新令牌。
+            current = self.store.load()
+            if current is not None and current.refresh_token == snapshot:
+                self.store.clear()
             raise AuthenticationError("刷新令牌失败, 需要重新授权", detail=str(exc)) from exc
         return self._persist(token)
 

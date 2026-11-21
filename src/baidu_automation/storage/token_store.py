@@ -56,7 +56,7 @@ class TokenStore:
     @classmethod
     def default(cls, settings: Settings | None = None) -> TokenStore:
         settings = settings or get_settings()
-        return cls(settings.user_config_dir / "token.dat")
+        return cls(settings.profile_dir / "token.dat")
 
     @property
     def path(self) -> Path:

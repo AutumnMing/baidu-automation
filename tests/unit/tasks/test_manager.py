@@ -87,6 +87,9 @@ def test_recover_marks_running_as_paused(tmp_path):
     manager = TaskManager(store)
     task = manager.create(TaskType.DOWNLOAD, "/apps/a.bin", "a.bin")
     manager.start(task)
+    # 模拟持有进程已经退出(0 表示旧版本记录或未知持有者)
+    task.owner_pid = 0
+    store.update(task)
 
     # 新进程启动
     recovered = TaskManager(store).recover()
@@ -95,6 +98,19 @@ def test_recover_marks_running_as_paused(tmp_path):
     loaded = manager.get(task.id or 0)
     assert loaded.status is TaskStatus.PAUSED
     assert "上次运行未完成" in loaded.error
+
+
+def test_recover_skips_task_owned_by_live_process(tmp_path):
+    store = TaskStore(tmp_path / "tasks.db")
+    manager = TaskManager(store)
+    task = manager.create(TaskType.DOWNLOAD, "/apps/a.bin", "a.bin")
+    manager.start(task)
+
+    # 持有者就是当前进程, 说明任务仍在运行
+    recovered = TaskManager(store).recover()
+
+    assert recovered == []
+    assert manager.get(task.id or 0).status is TaskStatus.RUNNING
 
 
 def test_resume_paused_task(tmp_path):

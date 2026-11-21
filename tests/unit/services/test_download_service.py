@@ -118,6 +118,26 @@ def test_download_dir_preserves_relative_structure(tmp_path):
     assert tmp_path / "out" / "2024" / "b.png" in locals_
 
 
+def test_local_path_uses_download_root_and_account(tmp_path):
+    client = FakeClient()
+    client.settings = Settings(download_root=tmp_path / "dl", account="work")
+    service = make_service(client)
+
+    path = service.local_path("/apps/autobp/a.bin")
+
+    assert path == tmp_path / "dl" / "work" / "a.bin"
+
+
+def test_explicit_local_dir_wins_over_download_root(tmp_path):
+    client = FakeClient()
+    client.settings = Settings(download_root=tmp_path / "dl", account="work")
+    service = make_service(client)
+
+    path = service.local_path("/apps/autobp/a.bin", tmp_path / "manual")
+
+    assert path == tmp_path / "manual" / "a.bin"
+
+
 def test_download_dir_skips_directories(tmp_path):
     entries = [
         FileEntry(fs_id=1, path="/apps/autobp/empty", server_filename="empty", isdir=1),

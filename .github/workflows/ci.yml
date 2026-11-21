@@ -82,7 +82,13 @@ jobs:
           raw = os.environ.get("TOKEN_B64", "").strip()
           if not raw:
               sys.exit("缺少 BD_TOKEN_B64 密钥, 无法运行端到端验证")
-          target = pathlib.Path(os.environ["LOCALAPPDATA"]) / "baidu-automation" / "token.dat"
+          target = (
+              pathlib.Path(os.environ["LOCALAPPDATA"])
+              / "baidu-automation"
+              / "profiles"
+              / "default"
+              / "token.dat"
+          )
           target.parent.mkdir(parents=True, exist_ok=True)
           target.write_bytes(b"BDPLAIN1\n" + base64.b64decode(raw))
           print(f"令牌已写入 {target}")

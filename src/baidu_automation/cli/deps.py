@@ -14,9 +14,15 @@ import typer
 
 from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.core.config import Settings, get_settings
+from baidu_automation.core.exceptions import AuthenticationError, BaiduAutomationError
 from baidu_automation.services.auth_service import AuthService
+from baidu_automation.services.user_service import UserService
+from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.task_store import TaskStore
 from baidu_automation.tasks.manager import TaskManager
+
+# 本进程内已通过身份校验的 (配置目录, uk), 避免每条命令重复查询
+_VERIFIED_ACCOUNTS: set[tuple[str, int]] = set()
 
 
 def current_settings(ctx: typer.Context) -> Settings:
@@ -78,6 +84,34 @@ def build_client(settings: Settings) -> BaiduClient:
     service = AuthService(settings)
     try:
         token = service.ensure_valid()
-        return BaiduClient(settings, access_token=token.access_token)
     finally:
         service.close()
+
+    client = BaiduClient(settings, access_token=token.access_token)
+    if settings.verify_account:
+        try:
+            _verify_account(client, settings)
+        except BaiduAutomationError:
+            client.close()
+            raise
+    return client
+
+
+def _verify_account(client: BaiduClient, settings: Settings) -> None:
+    """校验当前令牌与账户档绑定的百度账号是否一致."""
+    meta = ProfileStore(settings.user_config_dir).load(settings.profile_name)
+    if meta is None or not meta.is_bound:
+        return
+    cache_key = (str(settings.profile_dir), meta.uk)
+    if cache_key in _VERIFIED_ACCOUNTS:
+        return
+    uk = UserService(client).info().uk
+    if uk != meta.uk:
+        raise AuthenticationError(
+            "令牌与账户档绑定的账号不一致",
+            detail=(
+                f"账户 {settings.profile_name} 绑定 uk={meta.uk}, 当前令牌 uk={uk}; "
+                "请重新登录该账户, 或改用正确的 --account"
+            ),
+        )
+    _VERIFIED_ACCOUNTS.add(cache_key)

@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from baidu_automation.core.config import Settings, get_settings, reset_settings
+from baidu_automation.core.config import (
+    Settings,
+    get_settings,
+    normalize_account,
+    read_active_profile,
+    reset_settings,
+    resolve_account,
+)
 from baidu_automation.core.exceptions import ConfigError
 
 
@@ -90,3 +97,55 @@ def test_assert_path_allowed_requires_absolute():
 
 def test_public_dict_includes_max_concurrency():
     assert Settings().to_public_dict()["max_concurrency"] == 4
+
+
+def test_normalize_account_accepts_valid_aliases():
+    assert normalize_account(None) == "default"
+    assert normalize_account("") == "default"
+    assert normalize_account("  Work  ") == "work"
+    assert normalize_account("team_01-a") == "team_01-a"
+
+
+@pytest.mark.parametrize("alias", ["../escape", "-x", "with space", "中文", "a" * 33, "a/b"])
+def test_normalize_account_rejects_invalid_aliases(alias):
+    with pytest.raises(ConfigError):
+        normalize_account(alias)
+
+
+def test_profile_dir_follows_account(tmp_path):
+    settings = Settings(user_config_dir=tmp_path, account="work")
+    assert settings.profile_name == "work"
+    assert settings.profile_dir == tmp_path / "profiles" / "work"
+
+
+def test_with_account_returns_copy(tmp_path):
+    settings = Settings(user_config_dir=tmp_path, account="default")
+    other = settings.with_account("Work")
+    assert settings.account == "default"
+    assert other.account == "work"
+    assert settings.profile_dir != other.profile_dir
+
+
+def test_resolve_account_priority(tmp_path):
+    settings = Settings(user_config_dir=tmp_path, account="envacct")
+    assert resolve_account("cli", settings) == "cli"
+    assert resolve_account(None, settings) == "envacct"
+
+    (tmp_path / "active_profile").write_text("active\n", encoding="utf-8")
+    no_env = Settings(user_config_dir=tmp_path)
+    assert resolve_account(None, no_env) == "active"
+
+    empty = Settings(user_config_dir=tmp_path / "empty")
+    assert resolve_account(None, empty) == "default"
+
+
+def test_read_active_profile_ignores_invalid_content(tmp_path):
+    (tmp_path / "active_profile").write_text("../bad\n", encoding="utf-8")
+    assert read_active_profile(tmp_path) is None
+
+
+def test_public_dict_includes_account(tmp_path):
+    settings = Settings(user_config_dir=tmp_path, account="work")
+    public = settings.to_public_dict()
+    assert public["account"] == "work"
+    assert public["profile_dir"] == str(tmp_path / "profiles" / "work")
