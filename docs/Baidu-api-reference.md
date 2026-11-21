@@ -15,7 +15,7 @@
 ## 0. 使用约定
 
 | 约定 | 说明 |
-|---|---|
+| --- | --- |
 | 统一请求头 | 所有请求建议携带 `User-Agent: pan.baidu.com`，缺省会命中防盗链（错误码 31326） |
 | 鉴权方式 | 一律 OAuth 2.0，`access_token` 作为 query 参数传递 |
 | 路径编码 | 中文或特殊字符路径必须 URL Encode 后再拼入 query/body |
@@ -31,7 +31,7 @@
 ### 1.1 开发者资格与认证
 
 | 项目 | 内容 | 来源 |
-|---|---|---|
+| --- | --- | --- |
 | 账号 | 百度账号登录开放平台 | DOC |
 | 认证 | 必须完成实名认证；分**个人认证**与**企业认证** | DOC |
 | 应用数量 | 个人认证：1 个；企业认证：最多 10 个 | DOC+ |
@@ -44,7 +44,7 @@
 应用用途（决定是否需要上线审核）：
 
 | 应用用途 | 审核 | 用户数上限 |
-|---|---|---|
+| --- | --- | --- |
 | 个人使用 | 免审核，创建即上线 | 10 个用户 |
 | 公开发布 | 需上线审核，审核期间同样限 10 人 | 通过后不限 |
 
@@ -53,7 +53,7 @@
 ### 1.3 权限与配额（关键约束）
 
 | 维度 | 未通过/未提交上线审核 | 已通过上线审核 |
-|---|---|---|
+| --- | --- | --- |
 | 接口访问频率 | **10 次/每小时** | 按需分配（白名单制） |
 | 最大授权用户数 | 10 个 | 不限制 |
 | 接口权限 | 按接口单独说明 | 按审核内容开通，未申请的接口无权限（20013） |
@@ -81,7 +81,7 @@
 ### 2.1 三种模式对比
 
 | 模式 | 适用 | Access Token 有效期 | 刷新 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 授权码模式 Authorization Code | 有服务端 | 30 天 | 支持 |
 | 简化模式 Implicit Grant | 无服务端 | 30 天 | **不支持**，过期需重新登录授权 |
 | 设备码模式 Device Code | 弱输入设备（儿童手表等） | 30 天 | 支持 |
@@ -102,7 +102,7 @@ GET https://openapi.baidu.com/oauth/2.0/authorize
 ```
 
 | 参数 | 必选 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `response_type` | M | 固定 `code` |
 | `client_id` | M | 应用 AppKey |
 | `redirect_uri` | M | 回调地址，需与控制台配置一致；无服务端可传 `oob` |
@@ -124,7 +124,7 @@ GET https://openapi.baidu.com/oauth/2.0/token
 ```
 
 | 参数 | 必选 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `grant_type` | M | `authorization_code` |
 | `code` | M | 上一步的 code |
 | `client_id` | M | AppKey |
@@ -199,7 +199,7 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 ### 3.1 获取用户信息 `uinfo`
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | Method / URL | `GET https://pan.baidu.com/rest/2.0/xpan/nas?method=uinfo` |
 | 关键参数 | `access_token`(M)、`vip_version`(O，传 `v2` 返回真实身份) |
 
@@ -212,7 +212,7 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 ### 3.2 用户身份与 IoT VIP `iotqueryuinfo`
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | Method / URL | `GET https://pan.baidu.com/rest/2.0/xpan/device?method=iotqueryuinfo` |
 | 参数 | `access_token`(M)、`device_id`(M) |
 
@@ -223,7 +223,7 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 ### 3.3 获取网盘容量 `quota`
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | Method / URL | `GET https://pan.baidu.com/api/quota` |
 | 参数 | `access_token`(M)、`checkfree`(O)、`checkexpire`(O) |
 
@@ -240,7 +240,7 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 | Method / URL | `GET https://pan.baidu.com/rest/2.0/xpan/file?method=list` |
 
 | 参数 | 必选 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `access_token` | M | Token |
 | `dir` | O | 绝对路径，默认 `/`，中文需 URL Encode |
 | `order` | O | `name`(默认)/`time`/`size` |
@@ -275,7 +275,7 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 三种形态：
 
 | 形态 | Method / URL | 主要参数 |
-|---|---|---|
+| --- | --- | --- |
 | 单文件 | `GET /rest/2.0/xpan/file?method=meta` | `path`(M)、`dlink`、`thumb`、`extra`、`needmedia`、`web` |
 | 路径批量 | `POST /rest/2.0/xpan/file?method=filemetas` | `target`(M，路径 JSON 数组)、`dlink`、`blocks`、`media`、`web` |
 | fsids 批量 | `GET /rest/2.0/xpan/multimedia?method=filemetas` | `fsids`(M，最多 100 个)、`dlink`、`thumb`、`extra`、`needmedia`、`detail`、`path`、`device_id`、`from_apaas` |
@@ -309,12 +309,12 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 ### 5.1 文件操作 `filemanager`（复制/移动/重命名/删除）
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | Method / URL | `POST https://pan.baidu.com/rest/2.0/xpan/file?method=filemanager&access_token=...&opera=...` |
 | Content-Type | `application/x-www-form-urlencoded` |
 
 | 参数 | 必选 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `opera` | M | `copy` / `move` / `rename` / `delete` |
 | `async` | M | 0 同步 / 1 自适应 / 2 异步；以响应是否返回 `taskid` 为准 |
 | `filelist` | M | JSON 数组，结构随 `opera` 变化 |
@@ -337,7 +337,7 @@ GET https://pan.baidu.com/xpan/oauth/get?method=refresh_token&client_id=...&clie
 ### 5.2 创建文件夹 `create`（isdir=1）
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | Method / URL | `POST https://pan.baidu.com/rest/2.0/xpan/file?method=create&access_token=...` |
 | Content-Type | `application/x-www-form-urlencoded` |
 
@@ -392,7 +392,7 @@ create（合并分片生成文件）
 ### 6.4 分片上传 `superfile2`
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | Method / URL | `POST https://{UPLOAD_HOST}/rest/2.0/pcs/superfile2?method=upload&type=tmpfile` |
 | Content-Type | `multipart/form-data` |
 
@@ -427,7 +427,7 @@ create（合并分片生成文件）
 ### 6.7 上传限制矩阵
 
 | 用户身份 | 单分片大小 | 单文件上限 |
-|---|---|---|
+| --- | --- | --- |
 | 普通用户 | 固定 4 MB | 4 GB |
 | 普通会员 | ≤ 16 MB | 10 GB |
 | 超级会员 | ≤ 32 MB | 20 GB |
@@ -479,7 +479,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 ### 7.4 两条下载路线对比（实测）
 
 | 维度 | `method=download` 源接口 | `filemetas` + dlink |
-|---|---|---|
+| --- | --- | --- |
 | 返回内容 | 直接返回文件字节流 | 先拿链接，再二次 GET |
 | 额外参数 | 需要 `app_id` + `user_id` | 只需 `path` |
 | 有效期 | 每次请求即时鉴权，无链接过期问题 | 8 小时，过期需重取 |
@@ -496,7 +496,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 ### 8.1 公共错误码（节选与本项目相关部分）
 
 | errno | 含义 | 处理建议 |
-|---|---|---|
+| --- | --- | --- |
 | 0 | 成功 | — |
 | -1 | 权益已过期 | — |
 | -3 / -9 | 文件不存在 | 校正路径 |
@@ -537,7 +537,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 ### 8.2 快速授权专属错误码
 
 | errno | HTTP | 含义 |
-|---|---|---|
+| --- | --- | --- |
 | 20025 | 400 | 参数缺失（client_id/client_secret/code/redirect_uri） |
 | 20023 | 400 | 授权码无效、被篡改或与应用不匹配 |
 | 20021 | 400 | 授权码已过期或已使用 |
@@ -555,7 +555,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 ### 9.1 已确认可行的能力
 
 | 能力 | 结论 |
-|---|---|
+| --- | --- |
 | 用户信息 / 容量查询 | ✅ 有官方接口 |
 | 文件列表 / 递归列表 / 搜索 / 元信息 | ✅ 有官方接口 |
 | 创建目录 / 重命名 / 移动 / 复制 / 删除 | ✅ 有官方接口 |
@@ -593,7 +593,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 共 22 项探测通过、1 项信息性跳过、0 项失败，明细见 `docs/phase0-results.md`。
 
 | 项 | 原待核实内容 | 结论 |
-|---|---|---|
+| --- | --- | --- |
 | TBD-01 | 应用类型、用途与已获权限 | 已确认：应用已通过上线审核；其余控制台字段未逐项记录 |
 | TBD-02 | 是否被 2026-06-03 目录限制覆盖 | **未覆盖**：根目录 `list` 可读 |
 | TBD-03 | 快速授权是否开放、`authorized_paths` 形态 | 未测（本项目走旧授权体系，暂不需要） |
@@ -610,7 +610,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 新增实测结论（文档未提及）：
 
 | 项 | 结论 |
-|---|---|
+| --- | --- |
 | X-01 | 云端 `md5` 非十六进制（含 `g-z`），不能与本地 MD5 比对；真实 MD5 在 `block_list` |
 | X-02 | `meta` 与单步上传的成功响应**没有 `errno` 字段** |
 | X-03 | 单步上传必须用 `*.pcs.baidu.com`，用 `pan.baidu.com` 返回 403 HTML |
@@ -622,7 +622,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 ## 11. 接口速查表
 
 | 能力 | Method | Endpoint |
-|---|---|---|
+| --- | --- | --- |
 | 授权页（旧） | GET | `https://openapi.baidu.com/oauth/2.0/authorize` |
 | 取 token / 刷新（旧） | GET | `https://openapi.baidu.com/oauth/2.0/token` |
 | 设备码取码 | GET | `https://openapi.baidu.com/oauth/2.0/device/code` |
@@ -649,7 +649,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 ## 12. 官方文档索引（已核对）
 
 | 文档 | 路径 |
-|---|---|
+| --- | --- |
 | 平台简介 | `平台简介/百度网盘开放平台简介/` |
 | 接入流程 | `平台简介/接入流程/` |
 | 错误码 | `平台简介/错误码/` |
