@@ -121,9 +121,9 @@ bd account rename work job
 bd account remove work --purge --yes
 ```
 
-`bd auth status --remote` 会联网查询当前令牌对应的账号名，并探测应用可访问的目录范围
-（全盘 / 仅应用目录），用来确认授权的是不是目标账号、当前应用有没有被 2026-06-03 的
-目录限制覆盖。
+`bd auth status --remote` 会联网查询当前令牌对应的账号名，并分别探测列表接口与受限接口
+的目录范围（例如「列表 全盘；受限接口 仅应用目录」），用来确认授权的是不是目标账号、
+当前应用能浏览到哪一层目录。
 旧版本的 `token.dat` 与 `tasks.db` 会在首次运行 CLI 时自动迁移到 `profiles/default/`。
 
 账号与容量：
@@ -141,6 +141,19 @@ bd user quota
 ```bash
 bd files list
 ```
+
+递归查看目录（`--dirs-only` 只看文件夹，`--depth` 限制层级，直接子项为 1）：
+
+```bash
+bd files list / --recursive --dirs-only --depth 2 --order name --asc
+```
+
+```bash
+bd files list /我的资源 --recursive --order name --asc --limit 2000
+```
+
+递归用 `method=list` 逐目录展开（`listall` 受限，不能用于全盘），目录很多时会发较多请求，
+建议配合 `--depth` 使用。
 
 ```bash
 bd files search 关键词
@@ -326,6 +339,7 @@ bd version
 | 任务一直 PAUSED | 上次进程中断，执行 `bd task resume <id>` |
 | 旧数据未迁移 | 目标目录已存在同名文件；手工确认后删除其一，再运行 `bd account list` 触发迁移 |
 | 远端路径超出应用目录范围 | `allow_arbitrary_path` 为 `false` 时的本地校验；确认要访问其他目录就设为 `true` |
+| `bd files list /` 报路径非法 | Git Bash 会把单独的 `/` 转成 Git 安装目录；改用 `bd files list //` 或加 `MSYS_NO_PATHCONV=1` |
 
 ## 文档
 

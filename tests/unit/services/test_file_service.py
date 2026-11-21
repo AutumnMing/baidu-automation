@@ -12,11 +12,18 @@ from baidu_automation.services.file_service import FileService, PathScope
 
 class FakeFilesAPI:
     def __init__(
-        self, *, missing_app_dir: bool = False, probe_error: APIError | None = None
+        self,
+        *,
+        missing_app_dir: bool = False,
+        probe_error: APIError | None = None,
+        list_error: APIError | None = None,
+        tree: dict[str, list[FileEntry]] | None = None,
     ) -> None:
         self.missing_app_dir = missing_app_dir
         self.probe_error = probe_error
-        self.calls: list[tuple[str, str]] = []
+        self.list_error = list_error
+        self.tree = tree or {}
+        self.calls: list[tuple] = []
 
     def probe_path(self, path):
         self.calls.append(("probe_path", path))
@@ -28,6 +35,10 @@ class FakeFilesAPI:
         self.calls.append(("list_dir", path))
         if self.missing_app_dir and path == "/apps/demo":
             raise APIError("接口返回错误码 -9", errno=-9)
+        if self.list_error is not None:
+            raise self.list_error
+        if self.tree:
+            return self.tree.get(path, [])
         return [FileEntry(fs_id=1, path=f"{path}/a.txt", server_filename="a.txt")]
 
     def delete(self, paths):
@@ -50,11 +61,74 @@ class FakeClient:
 
 
 def make_service(
-    *, app_name="demo", allow_arbitrary=False, missing_app_dir=False, probe_error=None
+    *,
+    app_name="demo",
+    allow_arbitrary=False,
+    missing_app_dir=False,
+    probe_error=None,
+    list_error=None,
+    tree=None,
 ):
     settings = Settings(app_name=app_name, allow_arbitrary_path=allow_arbitrary)
-    files = FakeFilesAPI(missing_app_dir=missing_app_dir, probe_error=probe_error)
+    files = FakeFilesAPI(
+        missing_app_dir=missing_app_dir,
+        probe_error=probe_error,
+        list_error=list_error,
+        tree=tree,
+    )
     return FileService(FakeClient(settings, files)), files  # type: ignore[arg-type]
+
+
+def _tree_map() -> dict[str, list[FileEntry]]:
+    return {
+        "/root": [
+            FileEntry(fs_id=1, path="/root/dir1", server_filename="dir1", isdir=1),
+            FileEntry(fs_id=2, path="/root/a.txt", server_filename="a.txt"),
+        ],
+        "/root/dir1": [
+            FileEntry(fs_id=3, path="/root/dir1/sub", server_filename="sub", isdir=1),
+            FileEntry(fs_id=4, path="/root/dir1/b.txt", server_filename="b.txt"),
+        ],
+        "/root/dir1/sub": [
+            FileEntry(fs_id=5, path="/root/dir1/sub/deeper", server_filename="deeper", isdir=1),
+            FileEntry(fs_id=6, path="/root/dir1/sub/c.txt", server_filename="c.txt"),
+        ],
+        "/root/dir1/sub/deeper": [
+            FileEntry(fs_id=7, path="/root/dir1/sub/deeper/d.txt", server_filename="d.txt"),
+        ],
+    }
+
+
+def test_list_tree_filters_depth_and_dirs():
+    service, files = make_service(allow_arbitrary=True, tree=_tree_map())
+
+    result = service.list_tree("/root", dirs_only=True, max_depth=2, order="name", desc=False)
+
+    assert [entry.path for entry in result.entries] == ["/root/dir1", "/root/dir1/sub"]
+    assert [call[1] for call in files.calls] == ["/root", "/root/dir1"]
+
+
+def test_list_tree_keeps_files_when_not_dirs_only():
+    service, _ = make_service(allow_arbitrary=True, tree=_tree_map())
+
+    result = service.list_tree("/root", order="name", desc=False)
+
+    paths = [entry.path for entry in result.entries]
+    assert "/root/a.txt" in paths
+    assert "/root/dir1/sub/deeper" in paths
+    assert "/root/dir1/sub/deeper/d.txt" in paths
+    assert "/other/x.txt" not in paths
+
+
+def test_list_tree_falls_back_to_root_when_app_dir_missing():
+    tree = {"/": [FileEntry(fs_id=1, path="/x", server_filename="x")]}
+    service, files = make_service(app_name="demo", missing_app_dir=True, tree=tree)
+
+    result = service.list_tree(order="name", desc=False)
+
+    assert result.fell_back_to_root is True
+    assert [entry.path for entry in result.entries] == ["/x"]
+    assert [call[1] for call in files.calls] == ["/apps/demo", "/"]
 
 
 def test_probe_scope_reports_full_access():
@@ -62,26 +136,37 @@ def test_probe_scope_reports_full_access():
 
     result = service.probe_scope()
 
-    assert result.scope is PathScope.FULL
+    assert result.list_scope is PathScope.FULL
+    assert result.restricted_scope is PathScope.FULL
+    assert ("list_dir", "/") in files.calls
     assert files.calls[-1] == ("probe_path", "/")
 
 
-def test_probe_scope_reports_app_only_on_20020():
+def test_probe_scope_detects_restricted_interfaces_only():
     service, _ = make_service(probe_error=APIError("路径超范围", errno=20020))
 
-    assert service.probe_scope().scope is PathScope.APP_ONLY
+    result = service.probe_scope()
+
+    assert result.list_scope is PathScope.FULL
+    assert result.restricted_scope is PathScope.APP_ONLY
 
 
-def test_probe_scope_reports_app_only_on_31064():
+def test_probe_scope_detects_list_restriction():
+    service, _ = make_service(list_error=APIError("路径超范围", errno=20020))
+
+    assert service.probe_scope().list_scope is PathScope.APP_ONLY
+
+
+def test_probe_scope_treats_31064_as_restricted():
     service, _ = make_service(probe_error=APIError("上传路径错误", errno=31064))
 
-    assert service.probe_scope().scope is PathScope.APP_ONLY
+    assert service.probe_scope().restricted_scope is PathScope.APP_ONLY
 
 
 def test_probe_scope_reports_unknown_on_other_error():
     service, _ = make_service(probe_error=APIError("权限不足", errno=20013))
 
-    assert service.probe_scope().scope is PathScope.UNKNOWN
+    assert service.probe_scope().restricted_scope is PathScope.UNKNOWN
 
 
 def test_default_dir_uses_app_dir():

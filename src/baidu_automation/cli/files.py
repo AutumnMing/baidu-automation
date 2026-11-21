@@ -30,22 +30,40 @@ def _print_entries(entries: list[FileEntry]) -> None:
 def list_cmd(
     ctx: typer.Context,
     path: str = typer.Argument(None, help="目录路径, 默认应用目录"),
-    limit: int = typer.Option(100, "--limit", "-l", help="返回条数上限"),
+    limit: int | None = typer.Option(
+        None, "--limit", "-l", help="返回条数上限, 默认 100(递归时 1000)"
+    ),
     order: str = typer.Option("time", "--order", help="排序字段: time / name / size"),
     desc: bool = typer.Option(True, "--desc/--asc", help="是否降序"),
+    recursive: bool = typer.Option(False, "--recursive", "-R", help="递归列出所有层级"),
+    dirs_only: bool = typer.Option(False, "--dirs-only", "-d", help="只显示目录"),
+    depth: int | None = typer.Option(
+        None, "--depth", help="递归深度, 直接子项为 1; 默认不限(隐含 --recursive)"
+    ),
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """列出目录内容."""
     settings = current_settings(ctx)
+    recursive = recursive or depth is not None
+    effective_limit = limit if limit is not None else (1000 if recursive else 100)
     with build_client(settings) as client:
-        result = FileService(client).list_dir(path, order=order, desc=desc, limit=limit)
+        service = FileService(client)
+        if recursive:
+            result = service.list_tree(
+                path, dirs_only=dirs_only, max_depth=depth, order=order, desc=desc
+            )
+        else:
+            result = service.list_dir(path, order=order, desc=desc, limit=effective_limit)
+            if dirs_only:
+                result.entries = [entry for entry in result.entries if entry.is_dir]
+    entries = result.entries[:effective_limit]
 
     if result.fell_back_to_root:
         typer.echo(f"应用目录 {settings.app_dir} 尚未创建, 已改为列出网盘根目录")
     if json_out:
-        emit_json([entry.model_dump() for entry in result.entries])
+        emit_json([entry.model_dump() for entry in entries])
         return
-    _print_entries(result.entries)
+    _print_entries(entries)
 
 
 @files_app.command("search")

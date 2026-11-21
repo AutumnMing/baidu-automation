@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -29,10 +31,15 @@ class PathScope(StrEnum):
 
 @dataclass
 class ScopeProbe:
-    """目录范围探测结果."""
+    """目录范围探测结果.
 
-    scope: PathScope
-    detail: str = ""
+    `list_scope` 来自 `method=list`, 决定 `files list` 能浏览到哪;
+    `restricted_scope` 来自 `method=listall` 等受限接口.
+    两者可能不同: 旧应用常见「列表可见全盘, 受限接口仅应用目录」.
+    """
+
+    list_scope: PathScope
+    restricted_scope: PathScope
 
 
 class FileService:
@@ -46,18 +53,99 @@ class FileService:
         return self._settings.app_dir or "/"
 
     def probe_scope(self) -> ScopeProbe:
-        """联网探测应用能否访问 `/apps/{appname}` 以外的路径.
+        """联网探测列表与受限接口各自可访问的目录范围.
 
-        用受限接口 `listall` 访问网盘根目录: 返回 20020/31064 说明受限.
+        `method=list` 不受 2026-06-03 条款约束, 旧应用能读根目录;
+        但同一应用的 `listall`/`meta` 等受限接口仍可能只允许应用目录.
         网络或其它接口错误不在此处吞掉, 由调用方按 UNKNOWN 处理.
         """
+        return ScopeProbe(
+            list_scope=self._probe_call(lambda: self._client.files.list_dir("/", limit=1)),
+            restricted_scope=self._probe_call(lambda: self._client.files.probe_path("/")),
+        )
+
+    def _probe_call(self, operation: Callable[[], object]) -> PathScope:
+        """执行一次探测请求并把结果归类为目录范围."""
         try:
-            self._client.files.probe_path("/")
+            operation()
         except APIError as exc:
             if exc.errno in (ErrorCode.PATH_OUT_OF_SCOPE, ErrorCode.UPLOAD_PATH_ERROR):
-                return ScopeProbe(PathScope.APP_ONLY, exc.message)
-            return ScopeProbe(PathScope.UNKNOWN, exc.message)
-        return ScopeProbe(PathScope.FULL)
+                return PathScope.APP_ONLY
+            return PathScope.UNKNOWN
+        return PathScope.FULL
+
+    def list_tree(
+        self,
+        path: str | None = None,
+        *,
+        dirs_only: bool = False,
+        max_depth: int | None = None,
+        order: str = "time",
+        desc: bool = True,
+        page_size: int = 1000,
+    ) -> ListResult:
+        """逐目录递归列出内容(广度优先).
+
+        `listall` 是受限接口, 对只能访问应用目录的应用无法用于全盘递归,
+        因此这里改用 `method=list` 逐层展开, 每层按 `page_size` 翻页.
+        `max_depth` 相对起始目录计算, 直接子项为 1; None 表示不限制.
+        默认应用目录不存在时回落到根目录, 与 `list_dir` 一致.
+        """
+        target = path or self.default_dir()
+        self._settings.assert_path_allowed(target)
+        fell_back = False
+        result: list[FileEntry] = []
+        queue: deque[tuple[str, int]] = deque([(target, 1)])
+        while queue:
+            current, child_depth = queue.popleft()
+            try:
+                entries = self._list_all_pages(current, order=order, desc=desc, page_size=page_size)
+            except APIError as exc:
+                if (
+                    exc.errno == ErrorCode.FILE_NOT_FOUND
+                    and path is None
+                    and current == self._settings.app_dir
+                    and not fell_back
+                ):
+                    target = "/"
+                    fell_back = True
+                    result.clear()
+                    queue.clear()
+                    queue.append((target, 1))
+                    continue
+                raise
+            for entry in entries:
+                if not entry.path:
+                    continue
+                if dirs_only and not entry.is_dir:
+                    continue
+                result.append(entry)
+                if entry.is_dir and (max_depth is None or child_depth < max_depth):
+                    queue.append((entry.path, child_depth + 1))
+
+        if order == "time":
+            result.sort(key=lambda item: (item.server_mtime, item.path), reverse=desc)
+        elif order == "size":
+            result.sort(key=lambda item: (item.size, item.path), reverse=desc)
+        else:
+            result.sort(key=lambda item: item.path, reverse=desc)
+        return ListResult(result, fell_back_to_root=fell_back)
+
+    def _list_all_pages(
+        self, path: str, *, order: str, desc: bool, page_size: int
+    ) -> list[FileEntry]:
+        """翻页取完单个目录的全部条目."""
+        entries: list[FileEntry] = []
+        start = 0
+        while True:
+            page = self._client.files.list_dir(
+                path, order=order, desc=int(desc), start=start, limit=page_size
+            )
+            entries.extend(page)
+            if len(page) < page_size:
+                break
+            start += len(page)
+        return entries
 
     def list_dir(
         self,

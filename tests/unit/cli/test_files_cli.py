@@ -21,12 +21,19 @@ class FakeFilesAPI:
         self.calls.append(("list_dir", path, kwargs))
         if self.missing and path.startswith("/apps/"):
             raise APIError("接口返回错误码 -9: 文件或目录不存在", errno=-9)
-        return [
-            FileEntry(fs_id=1, path=f"{path}/docs", server_filename="docs", isdir=1),
-            FileEntry(
-                fs_id=2, path=f"{path}/a.txt", server_filename="a.txt", size=1536, category=4
-            ),
-        ]
+        if path == "/apps/demo":
+            return [
+                FileEntry(fs_id=1, path=f"{path}/docs", server_filename="docs", isdir=1),
+                FileEntry(
+                    fs_id=2, path=f"{path}/a.txt", server_filename="a.txt", size=1536, category=4
+                ),
+            ]
+        if path == "/apps/demo/docs":
+            return [
+                FileEntry(fs_id=3, path=f"{path}/deep", server_filename="deep", isdir=1),
+                FileEntry(fs_id=4, path=f"{path}/x.txt", server_filename="x.txt"),
+            ]
+        return []
 
     def search(self, key, **kwargs):
         self.calls.append(("search", key, kwargs))
@@ -98,6 +105,33 @@ def test_list_defaults_to_app_dir(monkeypatch):
     assert result.exit_code == 0
     # 未配置 BD_APP_NAME 时回落到根目录
     assert fake.files.calls[0][1] == "/"
+
+
+def test_list_recursive_uses_list_dir(monkeypatch):
+    fake = _patch(monkeypatch)
+    result = runner.invoke(app, ["files", "list", "/apps/demo", "--recursive"])
+    assert result.exit_code == 0
+    assert fake.files.calls[0][0] == "list_dir"
+    assert fake.files.calls[0][1] == "/apps/demo"
+    assert "/apps/demo/docs/deep" in result.output
+
+
+def test_list_recursive_dirs_only_and_depth(monkeypatch):
+    fake = _patch(monkeypatch)
+    result = runner.invoke(app, ["files", "list", "/apps/demo", "--dirs-only", "--depth", "2"])
+    assert result.exit_code == 0
+    assert fake.files.calls[0][0] == "list_dir"
+    assert "docs/deep" in result.output
+    assert "x.txt" not in result.output
+
+
+def test_list_dirs_only_filters_flat_listing(monkeypatch):
+    fake = _patch(monkeypatch)
+    result = runner.invoke(app, ["files", "list", "/apps/demo", "--dirs-only"])
+    assert result.exit_code == 0
+    assert fake.files.calls[0][0] == "list_dir"
+    assert "docs" in result.output
+    assert "a.txt" not in result.output
 
 
 def test_search_passes_keyword(monkeypatch):

@@ -111,13 +111,21 @@ def login(
     typer.echo(f"令牌已保存到 {service.store.path}")
 
 
+_SCOPE_LABELS = {
+    PathScope.FULL: "全盘",
+    PathScope.APP_ONLY: "仅应用目录",
+    PathScope.UNKNOWN: "无法判定",
+}
+
+
 def _scope_text(settings: Settings, probe: ScopeProbe) -> str:
     """把目录范围探测结果格式化为一行说明."""
-    if probe.scope is PathScope.FULL:
-        return "全盘可访问(应用未受目录限制)"
-    if probe.scope is PathScope.APP_ONLY:
-        return f"仅 {settings.app_dir or '应用目录'}(应用受目录限制)"
-    return f"无法判定({probe.detail})"
+    text = (
+        f"列表 {_SCOPE_LABELS[probe.list_scope]}; 受限接口 {_SCOPE_LABELS[probe.restricted_scope]}"
+    )
+    if probe.list_scope is PathScope.APP_ONLY:
+        text += f"({settings.app_dir or '应用目录'})"
+    return text
 
 
 @auth_app.command("status")
@@ -159,14 +167,16 @@ def status(
             user = UserService(client).info()
             try:
                 probe = FileService(client).probe_scope()
-            except BaiduAutomationError as exc:
-                probe = ScopeProbe(PathScope.UNKNOWN, str(exc))
+            except BaiduAutomationError:
+                probe = ScopeProbe(PathScope.UNKNOWN, PathScope.UNKNOWN)
         typer.echo(f"  当前账号  : {user.baidu_name}(uk={user.uk})")
         typer.echo(f"  目录范围  : {_scope_text(settings, probe)}")
-        if probe.scope is PathScope.APP_ONLY and settings.allow_arbitrary_path:
+        if probe.list_scope is PathScope.APP_ONLY and settings.allow_arbitrary_path:
             typer.echo(
                 "  建议      : 设置 BD_ALLOW_ARBITRARY_PATH=false, 让 CLI 在本地拦截越界路径"
             )
+        elif probe.restricted_scope is PathScope.APP_ONLY:
+            typer.echo("  说明      : 可浏览全盘, 但下载/元信息等受限接口仅应用目录")
 
 
 @auth_app.command("logout")

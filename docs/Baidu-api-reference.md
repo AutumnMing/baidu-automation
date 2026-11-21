@@ -565,7 +565,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 
 ### 9.2 关键约束（必须落到设计里）
 
-1. **目录边界**：默认只有 `/apps/{appname}`。**实测本应用可读根目录**（`method=list` 传 `dir=/` 返回成功），说明它未被 2026-06-03 的目录限制条款覆盖；但 2026-06-03 之后创建的应用会被限制，CLI 不能把「可访问全盘」当作通用前提。建议：默认以应用目录为锚点，通过配置开关放开任意路径。
+1. **目录边界**：默认只有 `/apps/{appname}`。**实测本应用 `method=list` 可读根目录**（`dir=/` 返回成功），但这**不代表所有接口都未受限**：2026-11-21 复核发现同一应用的 `listall`、`meta` 在应用目录外仍返回 `20020`，即限制按接口生效。`list`/`search` 可用于全盘浏览，递归列举应逐目录调用 `list`，不要依赖受限的 `listall`。CLI 不能把「可访问全盘」当作通用前提。
 2. **上传权限需单独申请**，未审核应用仅有 10 用户 / 10 次每小时。
 3. **上传必须用 pcs 域名**：单步上传实测 `https://d.pcs.baidu.com/...` 可用，`pan.baidu.com` 返回 403。
 4. **两套授权体系并存**：旧 `openapi.baidu.com/oauth/2.0/*`（scope=`basic,netdisk`）与新 `pan.baidu.com/union/oauth/*`（scope=`nd_open_read,nd_open_write`，带 `authorized_paths`）。本项目实测走的是旧体系，目前够用；两套不要混用。
@@ -595,7 +595,7 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 | 项 | 原待核实内容 | 结论 |
 | --- | --- | --- |
 | TBD-01 | 应用类型、用途与已获权限 | 已确认：应用已通过上线审核；其余控制台字段未逐项记录 |
-| TBD-02 | 是否被 2026-06-03 目录限制覆盖 | **未覆盖**：根目录 `list` 可读 |
+| TBD-02 | 是否被 2026-06-03 目录限制覆盖 | **按接口**：`list`/`search` 可读根目录，`listall`/`meta` 仅应用目录（2026-11-21 复核） |
 | TBD-03 | 快速授权是否开放、`authorized_paths` 形态 | 未测（本项目走旧授权体系，暂不需要） |
 | TBD-04 | `meta` / `filemetas` 哪条可用 | **三条均可用**；取 dlink 必须用 `filemetas(target)`，`meta` 不返回 dlink |
 | TBD-05 | `search` 的 `num` 上限与 `page` | 未测（按文档不传 `num`/`page`，默认行为可用） |
