@@ -332,3 +332,4 @@ bd version
 - [docs/phase0-results.md](docs/phase0-results.md)：Phase 0 实测结果
 - [docs/设备码授权.md](docs/设备码授权.md)：设备码授权流程
 - [docs/多账户隔离设计.md](docs/多账户隔离设计.md)：多账户隔离方案与实施计划
+- [docs/后续实施计划.md](docs/后续实施计划.md)：上传优化、账户增强、边界验证与平台支持的任务清单
