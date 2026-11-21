@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from baidu_automation.adapters.baidu.models import DeviceCodeResponse, UserInfo
 from baidu_automation.cli.app import app
+from baidu_automation.services.file_service import PathScope, ScopeProbe
 from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.token_store import TokenData
 
@@ -58,6 +59,16 @@ class FakeUserService:
         return UserInfo(baidu_name="测测", uk=892640217)
 
 
+class FakeFileService:
+    scope = PathScope.FULL
+
+    def __init__(self, client) -> None:
+        pass
+
+    def probe_scope(self) -> ScopeProbe:
+        return ScopeProbe(FakeFileService.scope)
+
+
 class FakeClient:
     def __enter__(self):
         return self
@@ -66,12 +77,14 @@ class FakeClient:
         return False
 
 
-def _patch(monkeypatch, *, user_fail: bool = False) -> None:
+def _patch(monkeypatch, *, user_fail: bool = False, scope: PathScope = PathScope.FULL) -> None:
     monkeypatch.setenv("BD_APP_KEY", "ak")
     monkeypatch.setenv("BD_APP_SECRET", "sk")
     FakeUserService.fail = user_fail
+    FakeFileService.scope = scope
     monkeypatch.setattr("baidu_automation.cli.auth.AuthService", FakeAuthService)
     monkeypatch.setattr("baidu_automation.cli.auth.UserService", FakeUserService)
+    monkeypatch.setattr("baidu_automation.cli.auth.FileService", FakeFileService)
     monkeypatch.setattr("baidu_automation.cli.auth.build_client", lambda settings: FakeClient())
 
 
@@ -159,9 +172,37 @@ def test_status_remote_shows_account(monkeypatch, tmp_path):
     )
     monkeypatch.setattr("baidu_automation.cli.auth.build_client", lambda settings: FakeClient())
     monkeypatch.setattr("baidu_automation.cli.auth.UserService", FakeUserService)
+    FakeFileService.scope = PathScope.FULL
+    monkeypatch.setattr("baidu_automation.cli.auth.FileService", FakeFileService)
 
     result = runner.invoke(app, ["auth", "status", "--remote"])
 
     assert result.exit_code == 0
     assert "当前账号" in result.output
     assert "892640217" in result.output
+    assert "全盘可访问" in result.output
+
+
+def test_status_remote_reports_app_only_and_hints(monkeypatch, tmp_path):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("BD_APP_KEY", "ak")
+    monkeypatch.setenv("BD_APP_SECRET", "sk")
+    monkeypatch.setenv("BD_APP_NAME", "autobp")
+    monkeypatch.setenv("BD_ALLOW_ARBITRARY_PATH", "true")
+    from baidu_automation.storage.token_store import TokenStore
+
+    TokenStore(tmp_path / "profiles" / "default" / "token.dat").save(
+        TokenData(
+            access_token="a", refresh_token="r", scope="basic netdisk", expires_at=1_900_000_000
+        )
+    )
+    monkeypatch.setattr("baidu_automation.cli.auth.build_client", lambda settings: FakeClient())
+    monkeypatch.setattr("baidu_automation.cli.auth.UserService", FakeUserService)
+    FakeFileService.scope = PathScope.APP_ONLY
+    monkeypatch.setattr("baidu_automation.cli.auth.FileService", FakeFileService)
+
+    result = runner.invoke(app, ["auth", "status", "--remote"])
+
+    assert result.exit_code == 0
+    assert "仅 /apps/autobp" in result.output
+    assert "BD_ALLOW_ARBITRARY_PATH=false" in result.output

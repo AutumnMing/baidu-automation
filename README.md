@@ -8,7 +8,7 @@
 按 [ARCHITECTURE.md](ARCHITECTURE.md) 的 7 阶段计划推进，当前全部完成：
 
 | 阶段 | 内容 | 状态 | 主要交付 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Phase 0 | 官方 API 调研与可行性验证 | ✅ 完成 | API 参考文档、22 项真实接口实测 |
 | Phase 1 | 项目初始化与基础设施 | ✅ 完成 | 分层配置、日志脱敏、异常体系、pytest |
 | Phase 2 | 百度 API 适配层 | ✅ 完成 | HTTP 传输（重试/解析/错误分类）、令牌注入、响应模型 |
@@ -44,7 +44,7 @@ cp .env.example .env
 在 `.env` 中填写：
 
 | 变量 | 说明 |
-|---|---|
+| --- | --- |
 | `BD_APP_KEY` | 控制台应用的 AppKey |
 | `BD_APP_SECRET` | 控制台应用的 SecretKey |
 | `BD_APP_NAME` | 应用名称，对应网盘目录 `/apps/{名称}` |
@@ -121,7 +121,9 @@ bd account rename work job
 bd account remove work --purge --yes
 ```
 
-`bd auth status --remote` 会联网查询当前令牌对应的账号名，用来确认授权的是不是目标账号。
+`bd auth status --remote` 会联网查询当前令牌对应的账号名，并探测应用可访问的目录范围
+（全盘 / 仅应用目录），用来确认授权的是不是目标账号、当前应用有没有被 2026-06-03 的
+目录限制覆盖。
 旧版本的 `token.dat` 与 `tasks.db` 会在首次运行 CLI 时自动迁移到 `profiles/default/`。
 
 账号与容量：
@@ -284,14 +286,14 @@ bd version
 [.github/workflows/ci.yml](.github/workflows/ci.yml) 定义两个 job：
 
 | job | 触发条件 | 内容 |
-|---|---|---|
+| --- | --- | --- |
 | `quality` | push / PR | ruff 检查与格式、mypy、单元测试（不含集成标记）、构建 wheel |
 | `e2e` | 手动 dispatch 且勾选 `run_e2e` | Windows runner 上跑集成测试与 `scripts/e2e_check.py` |
 
 `e2e` 需要以下 Repository secrets：
 
 | 名称 | 说明 |
-|---|---|
+| --- | --- |
 | `BD_APP_KEY` / `BD_APP_SECRET` / `BD_APP_NAME` / `BD_APP_ID` | 应用凭据 |
 | `BD_TOKEN_B64` | 本地令牌明文 JSON 的 base64 |
 
@@ -309,7 +311,7 @@ bd version
 ## 故障排查
 
 | 现象 | 原因与处理 |
-|---|---|
+| --- | --- |
 | 错误: 尚未登录 | 先执行 `bd auth login -a <别名>`；`bd account list` 可查看已有账户 |
 | errno 20016 / 20017 | 令牌过期或失效，重新登录 |
 | errno 20012 | 触发限流，降低 `--concurrency` 或稍后重试 |

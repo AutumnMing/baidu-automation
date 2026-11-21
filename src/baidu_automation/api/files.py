@@ -80,6 +80,17 @@ class FilesAPI(BaseAPI):
             start = int(cursor)
         return entries
 
+    def probe_path(self, path: str) -> dict[str, Any]:
+        """探测路径是否在应用可访问范围内.
+
+        使用受 2026-06-03 目录限制约束的 `listall`, 只取 1 条;
+        受限应用会抛 `errno=20020`(路径不在允许访问范围内).
+        """
+        return self._transport.get_json(
+            MULTIMEDIA_URL,
+            params=self._params(method="listall", path=path, recursion=0, start=0, limit=1),
+        )
+
     def meta(self, path: str, *, dlink: bool = False) -> FileEntry:
         """查询单个文件的元信息.
 

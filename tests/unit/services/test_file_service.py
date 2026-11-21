@@ -7,13 +7,22 @@ import pytest
 from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.core.config import Settings
 from baidu_automation.core.exceptions import APIError, ConfigError
-from baidu_automation.services.file_service import FileService
+from baidu_automation.services.file_service import FileService, PathScope
 
 
 class FakeFilesAPI:
-    def __init__(self, *, missing_app_dir: bool = False) -> None:
+    def __init__(
+        self, *, missing_app_dir: bool = False, probe_error: APIError | None = None
+    ) -> None:
         self.missing_app_dir = missing_app_dir
+        self.probe_error = probe_error
         self.calls: list[tuple[str, str]] = []
+
+    def probe_path(self, path):
+        self.calls.append(("probe_path", path))
+        if self.probe_error is not None:
+            raise self.probe_error
+        return {"errno": 0, "list": []}
 
     def list_dir(self, path, **kwargs):
         self.calls.append(("list_dir", path))
@@ -40,10 +49,39 @@ class FakeClient:
         self.files = files
 
 
-def make_service(*, app_name="demo", allow_arbitrary=False, missing_app_dir=False):
+def make_service(
+    *, app_name="demo", allow_arbitrary=False, missing_app_dir=False, probe_error=None
+):
     settings = Settings(app_name=app_name, allow_arbitrary_path=allow_arbitrary)
-    files = FakeFilesAPI(missing_app_dir=missing_app_dir)
+    files = FakeFilesAPI(missing_app_dir=missing_app_dir, probe_error=probe_error)
     return FileService(FakeClient(settings, files)), files  # type: ignore[arg-type]
+
+
+def test_probe_scope_reports_full_access():
+    service, files = make_service()
+
+    result = service.probe_scope()
+
+    assert result.scope is PathScope.FULL
+    assert files.calls[-1] == ("probe_path", "/")
+
+
+def test_probe_scope_reports_app_only_on_20020():
+    service, _ = make_service(probe_error=APIError("路径超范围", errno=20020))
+
+    assert service.probe_scope().scope is PathScope.APP_ONLY
+
+
+def test_probe_scope_reports_app_only_on_31064():
+    service, _ = make_service(probe_error=APIError("上传路径错误", errno=31064))
+
+    assert service.probe_scope().scope is PathScope.APP_ONLY
+
+
+def test_probe_scope_reports_unknown_on_other_error():
+    service, _ = make_service(probe_error=APIError("权限不足", errno=20013))
+
+    assert service.probe_scope().scope is PathScope.UNKNOWN
 
 
 def test_default_dir_uses_app_dir():

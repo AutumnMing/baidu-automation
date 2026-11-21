@@ -62,6 +62,31 @@ def make_api(handler) -> FilesAPI:
     return FilesAPI(HttpTransport(client=client, backoff=0.0), TokenAuth("tok"))
 
 
+def test_probe_path_uses_restricted_listall():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(request.url.params)
+        return httpx.Response(200, json={"errno": 0, "request_id": 1, "list": []})
+
+    api = make_api(handler)
+    api.probe_path("/")
+
+    assert seen["method"] == "listall"
+    assert seen["path"] == "/"
+    assert seen["recursion"] == "0"
+    assert seen["limit"] == "1"
+
+
+def test_probe_path_raises_out_of_scope():
+    api = make_api(lambda request: httpx.Response(200, json={"errno": 20020, "errmsg": "denied"}))
+
+    with pytest.raises(APIError) as excinfo:
+        api.probe_path("/")
+
+    assert excinfo.value.errno == 20020
+
+
 def test_list_dir_returns_entries():
     api = make_api(lambda request: httpx.Response(200, json=LIST_PAYLOAD))
     entries = api.list_dir("/apps/autobp")

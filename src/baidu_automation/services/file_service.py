@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.adapters.baidu.models import FileEntry
+from baidu_automation.core.enums import ErrorCode
 from baidu_automation.core.exceptions import APIError
 
 
@@ -17,6 +19,22 @@ class ListResult:
     fell_back_to_root: bool = False
 
 
+class PathScope(StrEnum):
+    """应用可访问的网盘目录范围."""
+
+    FULL = "full"  # 可访问应用目录以外的路径
+    APP_ONLY = "app_only"  # 受 2026-06-03 目录限制, 仅 /apps/{appname}
+    UNKNOWN = "unknown"  # 探测失败, 无法判定
+
+
+@dataclass
+class ScopeProbe:
+    """目录范围探测结果."""
+
+    scope: PathScope
+    detail: str = ""
+
+
 class FileService:
     """列表、搜索与文件管理操作的统一入口."""
 
@@ -26,6 +44,20 @@ class FileService:
 
     def default_dir(self) -> str:
         return self._settings.app_dir or "/"
+
+    def probe_scope(self) -> ScopeProbe:
+        """联网探测应用能否访问 `/apps/{appname}` 以外的路径.
+
+        用受限接口 `listall` 访问网盘根目录: 返回 20020/31064 说明受限.
+        网络或其它接口错误不在此处吞掉, 由调用方按 UNKNOWN 处理.
+        """
+        try:
+            self._client.files.probe_path("/")
+        except APIError as exc:
+            if exc.errno in (ErrorCode.PATH_OUT_OF_SCOPE, ErrorCode.UPLOAD_PATH_ERROR):
+                return ScopeProbe(PathScope.APP_ONLY, exc.message)
+            return ScopeProbe(PathScope.UNKNOWN, exc.message)
+        return ScopeProbe(PathScope.FULL)
 
     def list_dir(
         self,

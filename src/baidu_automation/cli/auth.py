@@ -11,6 +11,7 @@ from baidu_automation.core.config import Settings
 from baidu_automation.core.constants import DEFAULT_SCOPE, OAUTH_BASE
 from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 from baidu_automation.services.auth_service import REFRESH_AHEAD_SECONDS, AuthService
+from baidu_automation.services.file_service import FileService, PathScope, ScopeProbe
 from baidu_automation.services.user_service import UserService
 from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.token_store import TokenData, TokenStore
@@ -110,10 +111,21 @@ def login(
     typer.echo(f"令牌已保存到 {service.store.path}")
 
 
+def _scope_text(settings: Settings, probe: ScopeProbe) -> str:
+    """把目录范围探测结果格式化为一行说明."""
+    if probe.scope is PathScope.FULL:
+        return "全盘可访问(应用未受目录限制)"
+    if probe.scope is PathScope.APP_ONLY:
+        return f"仅 {settings.app_dir or '应用目录'}(应用受目录限制)"
+    return f"无法判定({probe.detail})"
+
+
 @auth_app.command("status")
 def status(
     ctx: typer.Context,
-    remote: bool = typer.Option(False, "--remote", help="联网查询当前登录的账号名"),
+    remote: bool = typer.Option(
+        False, "--remote", help="联网查询当前登录的账号名与应用可访问的目录范围"
+    ),
 ) -> None:
     """查看本地认证状态(默认不发起网络请求)."""
     settings = current_settings(ctx)
@@ -145,7 +157,16 @@ def status(
     if remote:
         with build_client(settings) as client:
             user = UserService(client).info()
+            try:
+                probe = FileService(client).probe_scope()
+            except BaiduAutomationError as exc:
+                probe = ScopeProbe(PathScope.UNKNOWN, str(exc))
         typer.echo(f"  当前账号  : {user.baidu_name}(uk={user.uk})")
+        typer.echo(f"  目录范围  : {_scope_text(settings, probe)}")
+        if probe.scope is PathScope.APP_ONLY and settings.allow_arbitrary_path:
+            typer.echo(
+                "  建议      : 设置 BD_ALLOW_ARBITRARY_PATH=false, 让 CLI 在本地拦截越界路径"
+            )
 
 
 @auth_app.command("logout")
