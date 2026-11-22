@@ -111,6 +111,7 @@ baidu-automation/
 │       ├── __main__.py
 │       ├── sdk.py                 # 公开门面 Baidu
 │       ├── runtime.py             # 客户端与任务管理器装配
+│       ├── mcp_server.py          # 可选: MCP stdio 服务
 │       │
 │       ├── adapters/
 │       │   └── baidu/
@@ -438,7 +439,12 @@ RUNNING
 | `models.py` | 请求与响应模型 |
 | `routes.py` | 端点定义 |
 
-### 4.9 `tests/`：测试体系
+### 4.9 `mcp_server.py`：可选 MCP 入口
+
+仅安装 `[mcp]` extra 后可用，以 stdio 传输把 `Baidu` 的常用能力注册为 MCP 工具。
+工具层不做业务编排；删除等破坏性工具要求显式 `confirm=true`。
+
+### 4.10 `tests/`：测试体系
 
 | 目录 | 职责 |
 |---|---|
@@ -487,6 +493,7 @@ Storage            Baidu Open Platform
 7.  `core/` 不依赖具体业务模块，避免循环依赖。
 8.  `sdk.py` 是对外公开门面，只导出稳定符号；`runtime.py` 只负责对象装配，不承载业务流程。
 9.  `server/` 是可选层，只调用 `sdk` / `services`，不直接访问 `adapters` 或 `api`；主包不导入它。
+10. `mcp_server.py` 同样是可选入口，只封装 `sdk`；主包不导入 MCP SDK。
 
 ### 5.2 一次上传的调用示意
 

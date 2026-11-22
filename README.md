@@ -17,7 +17,7 @@
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
 
-当前版本 `0.2.0`：354 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
+当前版本 `0.2.0`：367 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -112,6 +112,26 @@ bd serve --port 8765
 
 OpenAPI 文档位于 `http://127.0.0.1:8765/docs`。端点、异步传输模型与安全边界见
 [docs/http-server.md](docs/http-server.md)。
+
+## MCP Server
+
+AI Agent 可以通过 MCP 直接调用网盘能力：
+
+```bash
+.venv/Scripts/python.exe -m pip install -e ".[mcp]"
+```
+
+```bash
+bd mcp
+```
+
+`bd mcp` 使用 stdio 传输，不监听端口。Claude Code 中添加：
+
+```bash
+claude mcp add baidu-automation -- bd mcp
+```
+
+工具清单、客户端配置与安全说明见 [docs/mcp-server.md](docs/mcp-server.md)。
 
 ## 命令
 
@@ -408,3 +428,4 @@ bd version
 - [docs/对外能力方案.md](docs/对外能力方案.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划
 - [docs/cli-json-contract.md](docs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码
 - [docs/http-server.md](docs/http-server.md)：本地 HTTP 服务的认证、端点与异步传输
+- [docs/mcp-server.md](docs/mcp-server.md)：MCP 工具清单、客户端配置与安全边界

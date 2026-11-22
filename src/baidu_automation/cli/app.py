@@ -120,6 +120,17 @@ def serve(
     )
 
 
+@app.command()
+def mcp(ctx: typer.Context) -> None:
+    """以 MCP stdio 服务运行(需要安装 mcp 依赖)."""
+    settings: Settings = ctx.obj or get_settings()
+    try:
+        from baidu_automation.mcp_server import run
+    except ImportError as exc:
+        raise ConfigError("未安装 mcp 依赖", detail='pip install -e ".[mcp]"') from exc
+    run(settings.profile_name)
+
+
 @config_app.command("show")
 def config_show(ctx: typer.Context) -> None:
     """显示当前生效的配置, 敏感值已遮蔽."""
