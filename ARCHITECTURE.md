@@ -109,6 +109,8 @@ baidu-automation/
 │       │
 │       ├── __init__.py
 │       ├── __main__.py
+│       ├── sdk.py                 # 公开门面 Baidu
+│       ├── runtime.py             # 客户端与任务管理器装配
 │       │
 │       ├── adapters/
 │       │   └── baidu/
@@ -157,7 +159,8 @@ baidu-automation/
 │       │   ├── user_service.py
 │       │   ├── file_service.py
 │       │   ├── upload_service.py
-│       │   └── download_service.py
+│       │   ├── download_service.py
+│       │   └── batch_service.py    # 带任务记录的批量传输编排
 │       │
 │       ├── storage/
 │       │   ├── __init__.py
@@ -344,6 +347,7 @@ Token、Client Secret 等敏感值。
 | `file_service.py` | 文件查询、目录操作和文件管理 |
 | `upload_service.py` | 上传任务创建、执行编排、结果处理 |
 | `download_service.py` | 下载任务创建、执行编排、结果处理 |
+| `batch_service.py` | 带任务记录的批量传输: 任务创建、并发调度与失败汇总 |
 示意：
 
 ``` python
@@ -449,13 +453,14 @@ Storage            Baidu Open Platform
 
 ### 5.1 依赖规则
 
-1.  `cli/` 调用 `services/`，不直接调用 `api/`。
+1.  `cli/` 与 `sdk.py` 调用 `services/`，不直接调用 `api/`；客户端装配统一走 `runtime.py`。
 2.  `services/` 编排业务，调用适配层并使用任务管理能力。
 3.  `adapters/baidu/` 负责底层通信、认证协作和传输协议。
 4.  `api/` 封装具体官方 HTTP API，不负责 CLI 或业务流程。
 5.  `tasks/` 管理任务生命周期，不直接请求百度接口。
 6.  `storage/` 负责持久化，不负责业务决策。
 7.  `core/` 不依赖具体业务模块，避免循环依赖。
+8.  `sdk.py` 是对外公开门面，只导出稳定符号；`runtime.py` 只负责对象装配，不承载业务流程。
 
 ### 5.2 一次上传的调用示意
 

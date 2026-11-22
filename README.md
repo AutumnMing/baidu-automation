@@ -17,7 +17,7 @@
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
 
-当前版本 `0.1.0`：287 个测试通过（单元 + 真实账号集成），覆盖率 89%，`ruff` 与 `mypy` 无告警。
+当前版本 `0.2.0`：323 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -65,6 +65,31 @@ bd config show
 ```bash
 bd config check
 ```
+
+## 作为库使用
+
+其他 Python 项目可以直接依赖本包，不必通过 CLI：
+
+```python
+from baidu_automation import Baidu
+
+# 复用本机已登录账户
+with Baidu.from_account("work") as bd:
+    for entry in bd.files.list_dir("/apps/autobp").entries:
+        print(entry.path, entry.size)
+```
+
+三种构造方式：
+
+| 构造方式 | 用途 |
+| --- | --- |
+| `Baidu.from_account(别名)` | 复用本机已登录账户，自动刷新令牌并校验账号一致 |
+| `Baidu.from_settings(settings)` | 按指定 `Settings.account` 加载账户 |
+| `Baidu.from_token(token, app_name=...)` | 外部注入令牌，不读写本地令牌存储，适用于 CI 与容器 |
+
+公开入口只有 `baidu_automation` 顶层导出的 `Baidu`、数据模型与异常；`adapters/`、`api/`
+属于内部实现，随时可能调整。完整符号清单与后续阶段（JSON 契约、HTTP 服务、MCP）
+见 [docs/对外能力方案.md](docs/对外能力方案.md)。
 
 ## 命令
 
@@ -349,3 +374,4 @@ bd version
 - [docs/设备码授权.md](docs/设备码授权.md)：设备码授权流程
 - [docs/多账户隔离设计.md](docs/多账户隔离设计.md)：多账户隔离方案与实施计划
 - [docs/后续实施计划.md](docs/后续实施计划.md)：上传优化、账户增强、边界验证与平台支持的任务清单
+- [docs/对外能力方案.md](docs/对外能力方案.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划

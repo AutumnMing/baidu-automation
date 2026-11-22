@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from baidu_automation import runtime
 from baidu_automation.adapters.baidu.models import UserInfo
-from baidu_automation.cli import deps
 from baidu_automation.core.config import Settings
 from baidu_automation.core.exceptions import AuthenticationError
 from baidu_automation.storage.profile_store import ProfileStore
@@ -28,23 +28,23 @@ def _settings(tmp_path, alias: str = "work") -> Settings:
 
 
 def test_skips_when_profile_unbound(tmp_path, monkeypatch):
-    monkeypatch.setattr(deps, "UserService", lambda client: FakeUserService(999))
+    monkeypatch.setattr(runtime, "UserService", lambda client: FakeUserService(999))
 
-    deps._verify_account(FakeClient(), _settings(tmp_path))  # type: ignore[arg-type]
+    runtime._verify_account(FakeClient(), _settings(tmp_path))  # type: ignore[arg-type]
 
 
 def test_accepts_matching_account(tmp_path, monkeypatch):
     ProfileStore(tmp_path).bind("work", uk=111)
-    monkeypatch.setattr(deps, "UserService", lambda client: FakeUserService(111))
+    monkeypatch.setattr(runtime, "UserService", lambda client: FakeUserService(111))
 
-    deps._verify_account(FakeClient(), _settings(tmp_path))  # type: ignore[arg-type]
+    runtime._verify_account(FakeClient(), _settings(tmp_path))  # type: ignore[arg-type]
 
 
 def test_rejects_mismatched_account(tmp_path, monkeypatch):
     ProfileStore(tmp_path).bind("work", uk=111)
-    monkeypatch.setattr(deps, "UserService", lambda client: FakeUserService(222))
+    monkeypatch.setattr(runtime, "UserService", lambda client: FakeUserService(222))
 
     with pytest.raises(AuthenticationError) as excinfo:
-        deps._verify_account(FakeClient(), _settings(tmp_path))  # type: ignore[arg-type]
+        runtime._verify_account(FakeClient(), _settings(tmp_path))  # type: ignore[arg-type]
 
     assert "不一致" in str(excinfo.value)

@@ -58,7 +58,8 @@ class Settings(BaseSettings):
     retry_attempts: int = 3
     max_concurrency: int = 4
     auto_refresh: bool = True
-    allow_arbitrary_path: bool = False
+    # 与 config/default.toml 保持一致: 安装后没有仓库 TOML 时也按此默认值生效
+    allow_arbitrary_path: bool = True
     user_config_dir: Path = Field(
         default_factory=lambda: Path(_user_config_dir(APP_NAME, appauthor=False))
     )

@@ -1,9 +1,11 @@
-"""download 命令组: 文件与目录下载, 任务记录与并发控制."""
+"""download 命令组: 文件与目录下载.
+
+业务编排与任务记录在 BatchService; 这里只处理参数和输出.
+"""
 
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 import typer
 
@@ -14,13 +16,10 @@ from baidu_automation.cli.deps import (
     current_settings,
     emit_json,
     format_bytes,
-    run_batch,
 )
-from baidu_automation.core.exceptions import BaiduAutomationError
+from baidu_automation.services.batch_service import BatchService
 from baidu_automation.services.download_service import DownloadService
 from baidu_automation.services.file_service import FileService
-from baidu_automation.tasks.models import Task
-from baidu_automation.tasks.states import TaskType
 
 download_app = typer.Typer(help="下载文件与目录", no_args_is_help=True)
 
@@ -46,39 +45,36 @@ def download_file(
     """下载单个文件."""
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
-
     with build_client(settings) as client:
-        service = DownloadService(client)
-        local_path = service.local_path(remote, local, name)
-        task = manager.create(TaskType.DOWNLOAD, remote, str(local_path), size=0)
-        manager.start(task)
-        try:
-            result = service.download_file(
-                remote,
-                local,
-                name=name,
-                resume=not no_resume,
-                progress=_progress_printer,
-            )
-        except BaiduAutomationError as exc:
-            manager.fail(task, str(exc))
-            raise
-        task.size = result.size
-        manager.complete(task, transferred=result.size)
+        service = BatchService(
+            settings,
+            manager,
+            download=DownloadService(client),
+            files=FileService(client),
+        )
+        item = service.download_file(
+            remote,
+            local,
+            name=name,
+            resume=not no_resume,
+            progress=_progress_printer,
+        )
 
+    result = item.download
+    assert result is not None
     if json_out:
-        emit_json({"task": task.to_dict(), "local_path": str(result.local_path)})
+        emit_json({"task": item.task.to_dict(), "local_path": item.target})
         return
 
     if sys.stdout.isatty():
         typer.echo()
-    typer.echo(f"下载完成: {result.local_path}")
+    typer.echo(f"下载完成: {item.target}")
     typer.echo(f"  大小 {format_bytes(result.size)}")
     if result.resumed_from:
         typer.echo(f"  从 {format_bytes(result.resumed_from)} 处续传")
     if result.attempts > 1:
         typer.echo(f"  重试 {result.attempts - 1} 次后成功")
-    typer.echo(f"  任务 #{task.id}")
+    typer.echo(f"  任务 #{item.task.id}")
 
 
 @download_app.command("dir")
@@ -93,63 +89,39 @@ def download_dir(
     """递归下载目录."""
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
-    workers = concurrency or settings.max_concurrency
-
     with build_client(settings) as client:
-        service = DownloadService(client)
-        files = FileService(client).list_files(remote)
-        base = remote.rstrip("/")
-        if not files:
-            typer.echo("目录下没有可下载的文件")
-            return
+        service = BatchService(
+            settings,
+            manager,
+            download=DownloadService(client),
+            files=FileService(client),
+        )
+        outcome = service.download_dir(
+            remote,
+            local,
+            resume=not no_resume,
+            concurrency=concurrency,
+            on_plan=lambda count, workers: typer.echo(f"开始下载 {count} 个文件, 并发 {workers}"),
+        )
 
-        items: list[tuple[str, Path, Task]] = []
-        for entry in files:
-            relative = (
-                entry.path[len(base) :].lstrip("/")
-                if entry.path.startswith(base)
-                else entry.path.lstrip("/")
-            )
-            target = Path(local).expanduser() / relative
-            task = manager.create(TaskType.DOWNLOAD, entry.path, str(target), size=entry.size)
-            items.append((entry.path, target, task))
+    if outcome.total == 0:
+        typer.echo("目录下没有可下载的文件")
+        return
 
-        def worker(item: tuple[str, Path, Task]) -> None:
-            remote_path, target, task = item
-            if manager.is_cancelled(task):
-                return
-            manager.start(task)
-            try:
-                service.download_file(
-                    remote_path,
-                    target.parent,
-                    name=target.name,
-                    resume=not no_resume,
-                )
-            except BaiduAutomationError as exc:
-                manager.fail(task, str(exc))
-                raise
-            manager.complete(task, transferred=task.size)
-
-        typer.echo(f"开始下载 {len(items)} 个文件, 并发 {workers}")
-        results = run_batch(items, worker, max_workers=workers)
-
-    failures = [(item[0], exc) for item, exc in results if exc is not None]
-    succeeded = len(results) - len(failures)
-
+    failures = outcome.failures
     if json_out:
         emit_json(
             {
-                "total": len(items),
-                "succeeded": succeeded,
+                "total": outcome.total,
+                "succeeded": outcome.succeeded,
                 "failed": len(failures),
-                "failures": [{"path": path, "error": str(exc)} for path, exc in failures],
+                "failures": [{"path": item.source, "error": item.error} for item in failures],
             }
         )
     else:
-        typer.echo(f"下载完成: {succeeded} 个文件, 失败 {len(failures)}")
-        for path, exc in failures:
-            typer.echo(f"  - {path}: {exc}")
+        typer.echo(f"下载完成: {outcome.succeeded} 个文件, 失败 {len(failures)}")
+        for item in failures:
+            typer.echo(f"  - {item.source}: {item.error}")
 
     if failures:
         raise typer.Exit(code=1)
