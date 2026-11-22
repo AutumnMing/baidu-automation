@@ -6,10 +6,12 @@ import typer
 
 from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.cli.deps import (
+    bind_json,
     build_client,
     current_settings,
     emit_json,
     format_bytes,
+    json_active,
 )
 from baidu_automation.services.file_service import FileService
 
@@ -43,6 +45,7 @@ def list_cmd(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """列出目录内容."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     recursive = recursive or depth is not None
     effective_limit = limit if limit is not None else (1000 if recursive else 100)
@@ -59,7 +62,10 @@ def list_cmd(
     entries = result.entries[:effective_limit]
 
     if result.fell_back_to_root:
-        typer.echo(f"应用目录 {settings.app_dir} 尚未创建, 已改为列出网盘根目录")
+        typer.echo(
+            f"应用目录 {settings.app_dir} 尚未创建, 已改为列出网盘根目录",
+            err=json_active(),
+        )
     if json_out:
         emit_json([entry.model_dump() for entry in entries])
         return

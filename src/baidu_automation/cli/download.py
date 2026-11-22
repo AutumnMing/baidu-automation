@@ -11,11 +11,13 @@ import typer
 
 from baidu_automation.adapters.baidu.progress import DownloadProgress
 from baidu_automation.cli.deps import (
+    bind_json,
     build_client,
     build_tasks,
     current_settings,
     emit_json,
     format_bytes,
+    json_active,
 )
 from baidu_automation.services.batch_service import BatchService
 from baidu_automation.services.download_service import DownloadService
@@ -25,7 +27,8 @@ download_app = typer.Typer(help="下载文件与目录", no_args_is_help=True)
 
 
 def _progress_printer(progress: DownloadProgress) -> None:
-    if not sys.stdout.isatty():
+    # JSON 模式要求 stdout 只包含结构体, 进度条写到 stderr 会与日志混杂, 直接跳过
+    if json_active() or not sys.stdout.isatty():
         return
     if progress.total_bytes:
         typer.echo(f"\r  {progress.percent:5.1f}%", nl=False)
@@ -43,6 +46,7 @@ def download_file(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出结果"),
 ) -> None:
     """下载单个文件."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
     with build_client(settings) as client:
@@ -87,6 +91,7 @@ def download_dir(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出结果"),
 ) -> None:
     """递归下载目录."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
     with build_client(settings) as client:
@@ -101,11 +106,16 @@ def download_dir(
             local,
             resume=not no_resume,
             concurrency=concurrency,
-            on_plan=lambda count, workers: typer.echo(f"开始下载 {count} 个文件, 并发 {workers}"),
+            on_plan=lambda count, workers: typer.echo(
+                f"开始下载 {count} 个文件, 并发 {workers}", err=json_active()
+            ),
         )
 
     if outcome.total == 0:
-        typer.echo("目录下没有可下载的文件")
+        if json_out:
+            emit_json({"total": 0, "succeeded": 0, "failed": 0, "failures": []})
+        else:
+            typer.echo("目录下没有可下载的文件")
         return
 
     failures = outcome.failures

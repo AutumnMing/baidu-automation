@@ -17,7 +17,7 @@
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
 
-当前版本 `0.2.0`：323 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
+当前版本 `0.2.0`：332 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -278,6 +278,15 @@ bd files list /apps/autobp --json
 bd task list --json
 ```
 
+需要稳定的机器可读契约时，加上全局选项 `--json-version 2`。成功输出统一外壳
+`{"ok": true, "schema": 2, "data": ...}`，失败时把结构体写到 stderr：
+
+```bash
+bd --json-version 2 files list /apps/autobp --json
+```
+
+逐命令字段、错误码与退出码见 [docs/cli-json-contract.md](docs/cli-json-contract.md)。
+
 配置与版本：
 
 ```bash
@@ -375,3 +384,4 @@ bd version
 - [docs/多账户隔离设计.md](docs/多账户隔离设计.md)：多账户隔离方案与实施计划
 - [docs/后续实施计划.md](docs/后续实施计划.md)：上传优化、账户增强、边界验证与平台支持的任务清单
 - [docs/对外能力方案.md](docs/对外能力方案.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划
+- [docs/cli-json-contract.md](docs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码

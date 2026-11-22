@@ -8,6 +8,7 @@ from __future__ import annotations
 import typer
 
 from baidu_automation import __version__
+from baidu_automation.cli import output
 from baidu_automation.cli.account import account_app
 from baidu_automation.cli.auth import auth_app
 from baidu_automation.cli.download import download_app
@@ -39,6 +40,12 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _json_version_callback(value: int) -> int:
+    if value not in (1, 2):
+        raise typer.BadParameter("只支持 1 或 2")
+    return value
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -57,8 +64,15 @@ def main(
         "-a",
         help="账户别名, 缺省依次取 BD_ACCOUNT / active_profile / default",
     ),
+    json_version: int = typer.Option(
+        1,
+        "--json-version",
+        callback=_json_version_callback,
+        help="JSON 输出格式: 1=历史形状, 2=统一外壳",
+    ),
 ) -> None:
     """百度网盘自动化 CLI."""
+    output.configure(json_version)
     settings = get_settings()
     settings = settings.with_account(resolve_account(account, settings))
     setup_logging(
@@ -101,5 +115,8 @@ def run() -> None:
     try:
         app()
     except BaiduAutomationError as exc:
-        typer.secho(f"错误: {exc}", fg=typer.colors.RED, err=True)
+        if output.json_active():
+            output.emit_error(exc)
+        else:
+            typer.secho(f"错误: {exc}", fg=typer.colors.RED, err=True)
         raise SystemExit(exc.exit_code) from exc

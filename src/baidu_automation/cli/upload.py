@@ -12,11 +12,13 @@ import typer
 
 from baidu_automation.adapters.baidu.progress import UploadProgress
 from baidu_automation.cli.deps import (
+    bind_json,
     build_client,
     build_tasks,
     current_settings,
     emit_json,
     format_bytes,
+    json_active,
 )
 from baidu_automation.core.exceptions import ConfigError
 from baidu_automation.services.batch_service import BatchService
@@ -26,7 +28,8 @@ upload_app = typer.Typer(help="上传文件与目录", no_args_is_help=True)
 
 
 def _progress_printer(progress: UploadProgress) -> None:
-    if not sys.stdout.isatty():
+    # JSON 模式要求 stdout 只包含结构体, 进度条写到 stderr 会与日志混杂, 直接跳过
+    if json_active() or not sys.stdout.isatty():
         return
     typer.echo(
         f"\r  {progress.percent:5.1f}%  {progress.part_index}/{progress.part_total}",
@@ -44,6 +47,7 @@ def upload_file(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出结果"),
 ) -> None:
     """上传单个文件."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
     with build_client(settings) as client:
@@ -81,6 +85,7 @@ def upload_dir(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出结果"),
 ) -> None:
     """递归上传目录下的所有文件."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     root = Path(local).expanduser()
     if not root.is_dir():
@@ -94,11 +99,16 @@ def upload_dir(
             remote,
             overwrite=overwrite,
             concurrency=concurrency,
-            on_plan=lambda count, workers: typer.echo(f"开始上传 {count} 个文件, 并发 {workers}"),
+            on_plan=lambda count, workers: typer.echo(
+                f"开始上传 {count} 个文件, 并发 {workers}", err=json_active()
+            ),
         )
 
     if outcome.total == 0:
-        typer.echo("目录下没有可上传的文件")
+        if json_out:
+            emit_json({"total": 0, "succeeded": 0, "failed": 0, "failures": []})
+        else:
+            typer.echo("目录下没有可上传的文件")
         return
 
     failures = outcome.failures

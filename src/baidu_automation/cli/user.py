@@ -5,6 +5,7 @@ from __future__ import annotations
 import typer
 
 from baidu_automation.cli.deps import (
+    bind_json,
     build_client,
     current_settings,
     emit_json,
@@ -21,6 +22,7 @@ def info(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """查询账号信息."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     with build_client(settings) as client:
         user = UserService(client).info()
@@ -41,6 +43,7 @@ def quota(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """查询网盘容量."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     with build_client(settings) as client:
         data = UserService(client).quota()

@@ -135,6 +135,7 @@ baidu-automation/
 │       │   ├── __init__.py
 │       │   ├── app.py
 │       │   ├── deps.py
+│       │   ├── output.py
 │       │   ├── auth.py
 │       │   ├── account.py
 │       │   ├── user.py
@@ -270,7 +271,8 @@ class FileAPI:
 | 文件 | 职责 |
 |---|---|
 | `app.py` | Typer 主程序、命令组注册、全局选项、异常转退出码 |
-| `deps.py` | 命令内部依赖装配：取配置、构建已认证客户端、格式化工具 |
+| `deps.py` | 命令依赖转发：装配逻辑来自 `runtime`，输出来自 `output` |
+| `output.py` | JSON 输出状态、schema 外壳与结构化错误体 |
 | `auth.py` | 登录、状态查询、退出登录 |
 | `user.py` | 用户信息和容量查询命令 |
 | `files.py` | 文件列表、搜索和文件管理命令 |

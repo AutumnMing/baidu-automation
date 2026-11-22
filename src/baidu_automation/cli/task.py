@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import typer
 
 from baidu_automation.cli.deps import (
+    bind_json,
     build_client,
     build_tasks,
     current_settings,
@@ -41,6 +42,7 @@ def list_tasks(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """列出任务."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     manager = build_tasks(settings)
 
@@ -70,6 +72,7 @@ def show_task(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """查看单个任务."""
+    bind_json(json_out)
     manager = build_tasks(current_settings(ctx))
     task = manager.get(task_id)
     if json_out:

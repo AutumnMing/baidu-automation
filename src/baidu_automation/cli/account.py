@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from baidu_automation.cli.deps import current_settings, emit_json
+from baidu_automation.cli.deps import bind_json, current_settings, emit_json
 from baidu_automation.core.config import Settings, normalize_account
 from baidu_automation.core.exceptions import ConfigError, StorageError
 from baidu_automation.storage.profile_store import ProfileStore
@@ -37,6 +37,7 @@ def list_accounts(
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """列出所有账户及其令牌状态."""
+    bind_json(json_out)
     settings = current_settings(ctx)
     store = ProfileStore(settings.user_config_dir)
     active = store.active()

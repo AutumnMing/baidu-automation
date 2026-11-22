@@ -6,20 +6,20 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any
-
 import typer
 
+from baidu_automation.cli.output import bind_json, emit_json, json_active
 from baidu_automation.core.config import Settings, get_settings
 from baidu_automation.runtime import build_client, build_tasks, run_batch
 
 __all__ = [
+    "bind_json",
     "build_client",
     "build_tasks",
     "current_settings",
     "emit_json",
     "format_bytes",
+    "json_active",
     "run_batch",
 ]
 
@@ -39,7 +39,3 @@ def format_bytes(size: int) -> str:
         value /= 1024
         index += 1
     return f"{int(value)}B" if index == 0 else f"{value:.1f}{units[index]}"
-
-
-def emit_json(data: Any) -> None:
-    typer.echo(json.dumps(data, ensure_ascii=False, indent=2, default=str))
