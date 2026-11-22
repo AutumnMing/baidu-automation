@@ -1,0 +1,74 @@
+graph TD
+    subgraph Entry["入口层"]
+        CLI["cli/"]
+        MCP["mcp_server.py"]
+        SRV["server/"]
+        SDK["sdk.py"]
+    end
+
+    subgraph Biz["编排与装配层"]
+        SVC["services/"]
+        RT["runtime.py"]
+    end
+
+    subgraph Proto["协议与接口层"]
+        ADP["adapters/baidu/"]
+        API["api/"]
+    end
+
+    subgraph Infra["基础设施层"]
+        CORE["core/"]
+        STO["storage/"]
+        TASKS["tasks/"]
+    end
+
+    CLI --> SVC
+    CLI --> RT
+    CLI --> ADP
+    CLI --> STO
+    CLI --> TASKS
+    CLI --> CORE
+    CLI --> MCP
+    CLI --> SRV
+
+    MCP --> SDK
+    SDK --> SVC
+    SDK --> RT
+
+    SRV --> SDK
+    SRV --> SVC
+    SRV --> RT
+    SRV --> TASKS
+    SRV --> CORE
+
+    SVC --> ADP
+    SVC --> API
+    SVC --> TASKS
+    SVC --> STO
+    SVC --> CORE
+    SVC -. "batch 并发调度" .-> RT
+
+    RT --> ADP
+    RT -. "装配 auth/user 服务" .-> SVC
+    RT --> STO
+    RT --> TASKS
+
+    ADP --> API
+    ADP --> CORE
+    API --> ADP
+    API --> CORE
+
+    TASKS --> STO
+    TASKS --> CORE
+    STO -. "任务模型" .-> TASKS
+    STO --> CORE
+
+    classDef entry fill:#e8f0fe,stroke:#4a6fa5,color:#1a1a1a;
+    classDef biz fill:#e6f4ea,stroke:#3f7d52,color:#1a1a1a;
+    classDef proto fill:#fef7e0,stroke:#a67c00,color:#1a1a1a;
+    classDef infra fill:#f3e8fd,stroke:#6b4c9a,color:#1a1a1a;
+
+    class CLI,MCP,SRV,SDK entry;
+    class SVC,RT biz;
+    class ADP,API proto;
+    class CORE,STO,TASKS infra;

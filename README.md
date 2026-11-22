@@ -429,3 +429,7 @@ bd version
 - [docs/cli-json-contract.md](docs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码
 - [docs/http-server.md](docs/http-server.md)：本地 HTTP 服务的认证、端点与异步传输
 - [docs/mcp-server.md](docs/mcp-server.md)：MCP 工具清单、客户端配置与安全边界
+- [docs/architecture.md](docs/architecture.md)：当前实现架构、依赖图与关键数据流
+- [docs/code_index.md](docs/code_index.md)：逐文件功能索引与符号清单
+- [docs/INSTALL.md](docs/INSTALL.md)：环境依赖、安装、配置与部署验证
+- [docs/dev_troubleshoot.md](docs/dev_troubleshoot.md)：认证、传输、任务与平台问题的现象、根因与处理
