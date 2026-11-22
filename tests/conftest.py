@@ -19,6 +19,9 @@ BD_ENV_KEYS = (
     "ACCOUNT",
     "VERIFY_ACCOUNT",
     "DOWNLOAD_ROOT",
+    "SERVER_TOKEN",
+    "SERVER_HOST",
+    "SERVER_PORT",
 )
 
 

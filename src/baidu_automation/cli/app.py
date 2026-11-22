@@ -18,7 +18,7 @@ from baidu_automation.cli.upload import upload_app
 from baidu_automation.cli.user import user_app
 from baidu_automation.core.config import Settings, get_settings, resolve_account
 from baidu_automation.core.constants import APP_NAME, DESCRIPTION
-from baidu_automation.core.exceptions import BaiduAutomationError
+from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 from baidu_automation.core.logging import setup_logging
 from baidu_automation.storage.migrator import StorageMigrator
 
@@ -88,6 +88,36 @@ def main(
 def version() -> None:
     """显示版本号."""
     typer.echo(f"{APP_NAME} {__version__}")
+
+
+@app.command()
+def serve(
+    ctx: typer.Context,
+    host: str = typer.Option("127.0.0.1", "--host", help="监听地址, 只允许回环地址"),
+    port: int = typer.Option(8765, "--port", help="监听端口"),
+) -> None:
+    """启动本地 HTTP 服务(需要安装 server 依赖)."""
+    settings: Settings = ctx.obj or get_settings()
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise ConfigError("只允许监听回环地址", detail=host)
+    settings.require_server_token()
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise ConfigError(
+            "未安装 server 依赖",
+            detail='pip install -e ".[server]"',
+        ) from exc
+
+    from baidu_automation.server import create_app
+
+    typer.echo(f"服务地址: http://{host}:{port}  OpenAPI: http://{host}:{port}/docs")
+    uvicorn.run(
+        create_app(settings),
+        host=host,
+        port=port,
+        log_level=settings.log_level.lower(),
+    )
 
 
 @config_app.command("show")

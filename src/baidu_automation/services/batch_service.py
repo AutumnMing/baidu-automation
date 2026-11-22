@@ -119,10 +119,36 @@ class BatchService:
         size = path.stat().st_size if path.is_file() else 0
 
         task = self._tasks.create(TaskType.UPLOAD, str(path), target, size=size)
+        result = self.run_upload_task(
+            task,
+            path,
+            remote_dir,
+            name=name,
+            overwrite=overwrite,
+            progress=progress,
+        )
+        return BatchItemResult(source=str(path), target=target, task=task, upload=result)
+
+    def run_upload_task(
+        self,
+        task: Task,
+        local_path: str | Path,
+        remote_dir: str | None = None,
+        *,
+        name: str | None = None,
+        overwrite: bool = False,
+        progress: ProgressCallback | None = None,
+    ) -> UploadResult:
+        """执行一个已创建的上传任务.
+
+        HTTP 服务等调用方可以先返回任务 ID, 再在后台调用本方法;
+        失败时任务会被标为 FAILED, 并继续抛出异常.
+        """
+        upload = self._require_upload()
         self._tasks.start(task)
         try:
             result = upload.upload_file(
-                path,
+                Path(local_path).expanduser(),
                 remote_dir,
                 name=name,
                 overwrite=overwrite,
@@ -132,7 +158,7 @@ class BatchService:
             self._tasks.fail(task, str(exc))
             raise
         self._tasks.complete(task)
-        return BatchItemResult(source=str(path), target=target, task=task, upload=result)
+        return result
 
     def upload_dir(
         self,
@@ -213,6 +239,33 @@ class BatchService:
         local_path = download.local_path(remote_path, local_dir, name)
 
         task = self._tasks.create(TaskType.DOWNLOAD, remote_path, str(local_path), size=0)
+        result = self.run_download_task(
+            task,
+            remote_path,
+            local_dir,
+            name=name,
+            resume=resume,
+            progress=progress,
+        )
+        return BatchItemResult(
+            source=remote_path,
+            target=str(result.local_path),
+            task=task,
+            download=result,
+        )
+
+    def run_download_task(
+        self,
+        task: Task,
+        remote_path: str,
+        local_dir: str | Path | None = None,
+        *,
+        name: str | None = None,
+        resume: bool = True,
+        progress: DownloadProgressCallback | None = None,
+    ) -> DownloadResult:
+        """执行一个已创建的下载任务; 失败时任务会被标为 FAILED."""
+        download = self._require_download()
         self._tasks.start(task)
         try:
             result = download.download_file(
@@ -227,12 +280,7 @@ class BatchService:
             raise
         task.size = result.size
         self._tasks.complete(task, transferred=result.size)
-        return BatchItemResult(
-            source=remote_path,
-            target=str(result.local_path),
-            task=task,
-            download=result,
-        )
+        return result
 
     def download_dir(
         self,

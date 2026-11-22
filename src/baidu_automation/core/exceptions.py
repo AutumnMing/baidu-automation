@@ -110,3 +110,24 @@ class HTTPError(BaiduAutomationError):
     def retryable(self) -> bool:
         """5xx 与 429 可重试, 其余 4xx 视为客户端错误."""
         return self.status_code is not None and (self.status_code >= 500 or self.status_code == 429)
+
+
+_ERROR_CODES: tuple[tuple[type[BaiduAutomationError], str], ...] = (
+    (ConfigError, "CONFIG"),
+    (AuthenticationError, "AUTHENTICATION"),
+    (APIError, "API"),
+    (UploadError, "UPLOAD"),
+    (DownloadError, "DOWNLOAD"),
+    (TaskError, "TASK"),
+    (NetworkError, "NETWORK"),
+    (HTTPError, "HTTP"),
+    (StorageError, "STORAGE"),
+)
+
+
+def error_code(exc: BaiduAutomationError) -> str:
+    """把异常映射为稳定的类别字符串, 供 CLI 与 HTTP 输出共用."""
+    for exc_type, code in _ERROR_CODES:
+        if isinstance(exc, exc_type):
+            return code
+    return "ERROR"

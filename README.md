@@ -17,7 +17,7 @@
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
 
-当前版本 `0.2.0`：332 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
+当前版本 `0.2.0`：354 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -90,6 +90,28 @@ with Baidu.from_account("work") as bd:
 公开入口只有 `baidu_automation` 顶层导出的 `Baidu`、数据模型与异常；`adapters/`、`api/`
 属于内部实现，随时可能调整。完整符号清单与后续阶段（JSON 契约、HTTP 服务、MCP）
 见 [docs/对外能力方案.md](docs/对外能力方案.md)。
+
+## HTTP 服务
+
+需要把能力暴露给非 Python 调用方时，安装可选依赖并启动本地服务：
+
+```bash
+.venv/Scripts/python.exe -m pip install -e ".[server]"
+```
+
+```bash
+bd serve --port 8765
+```
+
+服务只监听 `127.0.0.1`，所有业务端点要求 `Authorization: Bearer <BD_SERVER_TOKEN>`。
+启动前在 `.env` 中设置 `BD_SERVER_TOKEN`（至少 16 个字符）：
+
+```bash
+.venv/Scripts/python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+OpenAPI 文档位于 `http://127.0.0.1:8765/docs`。端点、异步传输模型与安全边界见
+[docs/http-server.md](docs/http-server.md)。
 
 ## 命令
 
@@ -385,3 +407,4 @@ bd version
 - [docs/后续实施计划.md](docs/后续实施计划.md)：上传优化、账户增强、边界验证与平台支持的任务清单
 - [docs/对外能力方案.md](docs/对外能力方案.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划
 - [docs/cli-json-contract.md](docs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码
+- [docs/http-server.md](docs/http-server.md)：本地 HTTP 服务的认证、端点与异步传输

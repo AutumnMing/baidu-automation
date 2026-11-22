@@ -15,30 +15,12 @@ import typer
 
 from baidu_automation.core.exceptions import (
     APIError,
-    AuthenticationError,
     BaiduAutomationError,
-    ConfigError,
-    DownloadError,
     HTTPError,
-    NetworkError,
-    StorageError,
-    TaskError,
-    UploadError,
+    error_code,
 )
 
 SCHEMA_VERSION = 2
-
-_ERROR_CODES: tuple[tuple[type[BaiduAutomationError], str], ...] = (
-    (ConfigError, "CONFIG"),
-    (AuthenticationError, "AUTHENTICATION"),
-    (APIError, "API"),
-    (UploadError, "UPLOAD"),
-    (DownloadError, "DOWNLOAD"),
-    (TaskError, "TASK"),
-    (NetworkError, "NETWORK"),
-    (HTTPError, "HTTP"),
-    (StorageError, "STORAGE"),
-)
 
 
 @dataclass
@@ -79,7 +61,7 @@ def emit_json(data: Any) -> None:
 def emit_error(exc: BaiduAutomationError) -> None:
     """输出 schema 2 结构化错误到 stderr."""
     error: dict[str, Any] = {
-        "code": _error_code(exc),
+        "code": error_code(exc),
         "exit_code": exc.exit_code,
         "message": exc.message,
         "detail": exc.detail,
@@ -90,13 +72,6 @@ def emit_error(exc: BaiduAutomationError) -> None:
     if isinstance(exc, HTTPError):
         error["status_code"] = exc.status_code
     _dump({"ok": False, "schema": SCHEMA_VERSION, "error": error}, err=True)
-
-
-def _error_code(exc: BaiduAutomationError) -> str:
-    for exc_type, code in _ERROR_CODES:
-        if isinstance(exc, exc_type):
-            return code
-    return "ERROR"
 
 
 def _dump(data: Any, *, err: bool = False) -> None:

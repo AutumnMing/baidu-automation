@@ -170,11 +170,20 @@ baidu-automation/
 │       │   ├── profile_store.py
 │       │   └── migrator.py
 │       │
-│       └── tasks/
+│       ├── tasks/
+│       │   ├── __init__.py
+│       │   ├── models.py
+│       │   ├── manager.py
+│       │   └── states.py
+│       │
+│       └── server/                # 可选: 本地 HTTP 服务
 │           ├── __init__.py
+│           ├── app.py
+│           ├── auth.py
+│           ├── deps.py
+│           ├── executor.py
 │           ├── models.py
-│           ├── manager.py
-│           └── states.py
+│           └── routes.py
 │
 └── tests/
     ├── __init__.py
@@ -415,7 +424,21 @@ RUNNING
 
 暂停和恢复属于本地任务控制能力。能否恢复远端上传会话或下载字节位置，必须根据百度官方接口是否支持及实际验证结果决定。
 
-### 4.8 `tests/`：测试体系
+### 4.8 `server/`：可选 HTTP 服务
+
+仅安装 `[server]` extra 后可用，主包不导入 FastAPI。默认只监听回环地址，用
+`BD_SERVER_TOKEN` 做 Bearer 鉴权，多账户通过 `X-BD-Account` 请求头选择。
+
+| 文件 | 职责 |
+|---|---|
+| `app.py` | FastAPI 应用工厂与异常到 HTTP 状态码的映射 |
+| `auth.py` | Bearer 访问令牌校验 |
+| `deps.py` | 请求级 `Baidu` 与 `TaskManager` 依赖 |
+| `executor.py` | 创建任务记录并在线程池执行传输 |
+| `models.py` | 请求与响应模型 |
+| `routes.py` | 端点定义 |
+
+### 4.9 `tests/`：测试体系
 
 | 目录 | 职责 |
 |---|---|
@@ -463,6 +486,7 @@ Storage            Baidu Open Platform
 6.  `storage/` 负责持久化，不负责业务决策。
 7.  `core/` 不依赖具体业务模块，避免循环依赖。
 8.  `sdk.py` 是对外公开门面，只导出稳定符号；`runtime.py` 只负责对象装配，不承载业务流程。
+9.  `server/` 是可选层，只调用 `sdk` / `services`，不直接访问 `adapters` 或 `api`；主包不导入它。
 
 ### 5.2 一次上传的调用示意
 

@@ -1,0 +1,157 @@
+"""HTTP 端点定义."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, Header, Query, Request, status
+
+from baidu_automation.adapters.baidu.models import FileEntry, UserInfo
+from baidu_automation.core.exceptions import TaskError
+from baidu_automation.sdk import Baidu
+from baidu_automation.server.auth import verify_token
+from baidu_automation.server.deps import get_baidu, get_tasks
+from baidu_automation.server.executor import TransferRunner
+from baidu_automation.server.models import (
+    CopyRequest,
+    DeleteRequest,
+    MkdirRequest,
+    MoveRequest,
+    RenameRequest,
+    TransferCreated,
+    TransferRequest,
+)
+from baidu_automation.services.auth_service import AuthService
+from baidu_automation.tasks.manager import TaskManager
+from baidu_automation.tasks.states import TaskStatus
+
+router = APIRouter(dependencies=[Depends(verify_token)])
+
+
+# --- 认证与用户
+
+
+@router.get("/auth/status")
+def auth_status(request: Request) -> dict:
+    service = AuthService(request.app.state.settings)
+    try:
+        snapshot = service.status()
+    finally:
+        service.close()
+    return asdict(snapshot)
+
+
+@router.get("/user/info", response_model=UserInfo)
+def user_info(bd: Baidu = Depends(get_baidu)) -> UserInfo:
+    return bd.user.info()
+
+
+@router.get("/user/quota")
+def user_quota(bd: Baidu = Depends(get_baidu)) -> dict:
+    quota = bd.user.quota()
+    return {**quota.model_dump(), "used_percent": round(quota.used_ratio * 100, 2)}
+
+
+# --- 文件
+
+
+@router.get("/files", response_model=list[FileEntry])
+def list_files(
+    path: str | None = None,
+    recursive: bool = False,
+    dirs_only: bool = False,
+    depth: int | None = None,
+    order: str = "time",
+    desc: bool = True,
+    limit: int = Query(100, ge=1, le=5000),
+    bd: Baidu = Depends(get_baidu),
+) -> list[FileEntry]:
+    if recursive or depth is not None:
+        result = bd.files.list_tree(
+            path, dirs_only=dirs_only, max_depth=depth, order=order, desc=desc
+        )
+        return result.entries[:limit]
+    return bd.files.list_dir(path, order=order, desc=desc, limit=limit).entries
+
+
+@router.get("/files/search", response_model=list[FileEntry])
+def search_files(
+    q: str = Query(..., min_length=1, max_length=30),
+    dir_path: str | None = None,
+    recursion: bool = True,
+    bd: Baidu = Depends(get_baidu),
+) -> list[FileEntry]:
+    return bd.files.search(q, dir_path=dir_path, recursion=recursion)
+
+
+@router.get("/files/info", response_model=FileEntry)
+def file_info(path: str, bd: Baidu = Depends(get_baidu)) -> FileEntry:
+    return bd.files.info(path)
+
+
+@router.post("/files/mkdir")
+def mkdir(body: MkdirRequest, bd: Baidu = Depends(get_baidu)) -> dict:
+    return bd.files.mkdir(body.path)
+
+
+@router.post("/files/rename")
+def rename(body: RenameRequest, bd: Baidu = Depends(get_baidu)) -> dict:
+    return bd.files.rename(body.path, body.newname)
+
+
+@router.post("/files/move")
+def move(body: MoveRequest, bd: Baidu = Depends(get_baidu)) -> dict:
+    return bd.files.move(body.path, body.dest, newname=body.newname)
+
+
+@router.post("/files/copy")
+def copy(body: CopyRequest, bd: Baidu = Depends(get_baidu)) -> dict:
+    return bd.files.copy(body.path, body.dest, newname=body.newname)
+
+
+@router.delete("/files")
+def delete(body: DeleteRequest, bd: Baidu = Depends(get_baidu)) -> dict:
+    return bd.files.delete(body.paths)
+
+
+# --- 传输与任务
+
+
+@router.post(
+    "/transfers",
+    response_model=TransferCreated,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_transfer(
+    request: Request,
+    body: TransferRequest,
+    account: str | None = Header(default=None, alias="X-BD-Account"),
+) -> TransferCreated:
+    runner: TransferRunner = request.app.state.runner
+    task_id = runner.submit(request.app.state.settings, account, body)
+    return TransferCreated(task_id=task_id)
+
+
+@router.get("/tasks")
+def list_tasks(
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(50, ge=1, le=1000),
+    manager: TaskManager = Depends(get_tasks),
+) -> list[dict]:
+    wanted: TaskStatus | None = None
+    if status_filter:
+        try:
+            wanted = TaskStatus(status_filter.upper())
+        except ValueError as exc:
+            raise TaskError("未知的任务状态", detail=status_filter) from exc
+    return [task.to_dict() for task in manager.list_tasks(status=wanted, limit=limit)]
+
+
+@router.get("/tasks/{task_id}")
+def get_task(task_id: int, manager: TaskManager = Depends(get_tasks)) -> dict:
+    return manager.get(task_id).to_dict()
+
+
+@router.post("/tasks/{task_id}/cancel")
+def cancel_task(task_id: int, manager: TaskManager = Depends(get_tasks)) -> dict:
+    return manager.cancel(task_id).to_dict()

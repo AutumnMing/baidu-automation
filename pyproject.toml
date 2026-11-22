@@ -25,6 +25,10 @@ dev = [
     "ruff==0.17.5",
     "mypy==1.20.2",
 ]
+server = [
+    "fastapi==0.162.6",
+    "uvicorn==0.54.0",
+]
 
 [project.scripts]
 bd = "baidu_automation.cli.app:run"
@@ -64,6 +68,8 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 # Typer 的参数声明必须在默认值位置调用 typer.Option / typer.Argument
 "src/baidu_automation/cli/*.py" = ["B008"]
+# FastAPI 的依赖注入同样要求在参数默认值中调用 Depends / Header / Query
+"src/baidu_automation/server/*.py" = ["B008"]
 
 [tool.ruff.format]
 quote-style = "double"

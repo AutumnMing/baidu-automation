@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     # 下载根目录; 设置后自动追加账户子目录, 显式 --local 仍优先
     download_root: Path | None = None
 
+    # 本地 HTTP 服务
+    server_token: SecretStr | None = None
+    server_host: str = "127.0.0.1"
+    server_port: int = 8765
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -131,6 +136,18 @@ class Settings(BaseSettings):
         assert self.app_key is not None and self.app_secret is not None
         return self.app_key.get_secret_value(), self.app_secret.get_secret_value()
 
+    def require_server_token(self) -> str:
+        """返回 HTTP 服务访问令牌; 缺失或过短时抛 ConfigError."""
+        if self.server_token is None:
+            raise ConfigError(
+                "未配置 HTTP 服务访问令牌",
+                detail="请设置 BD_SERVER_TOKEN, 至少 16 个字符",
+            )
+        token = self.server_token.get_secret_value()
+        if len(token) < 16:
+            raise ConfigError("HTTP 服务访问令牌过短", detail="至少 16 个字符")
+        return token
+
     def assert_path_allowed(self, remote_path: str) -> None:
         """校验远端路径是否在允许范围内.
 
@@ -167,6 +184,9 @@ class Settings(BaseSettings):
             "profile_dir": str(self.profile_dir),
             "verify_account": self.verify_account,
             "download_root": str(self.download_root) if self.download_root else None,
+            "server_token": "***" if self.server_token else None,
+            "server_host": self.server_host,
+            "server_port": self.server_port,
         }
 
 
