@@ -39,4 +39,5 @@ def test_failed_and_cancelled_can_requeue():
 
 def test_task_types_are_strings():
     assert TaskType.UPLOAD == "UPLOAD"
+    assert TaskType.COMPRESS == "COMPRESS"
     assert TaskStatus.RUNNING.value == "RUNNING"

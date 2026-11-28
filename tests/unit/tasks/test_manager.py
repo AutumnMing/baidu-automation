@@ -35,6 +35,19 @@ def test_lifecycle_complete(tmp_path):
     assert loaded.transferred == 100
 
 
+def test_update_persists_progress_without_status_change(tmp_path):
+    manager = make_manager(tmp_path)
+    task = manager.create(TaskType.COMPRESS, "a", "a.7z", size=100)
+    manager.start(task)
+
+    task.transferred = 40
+    manager.update(task)
+
+    loaded = manager.get(task.id or 0)
+    assert loaded.transferred == 40
+    assert loaded.status is TaskStatus.RUNNING
+
+
 def test_invalid_transition_raises(tmp_path):
     manager = make_manager(tmp_path)
     task = manager.create(TaskType.UPLOAD, "a", "/apps/a")
@@ -70,6 +83,46 @@ def test_cancel_running_only_signals(tmp_path):
     # 运行中的任务不会被强行改状态, 由执行方在下一个检查点收尾
     assert manager.get(task.id or 0).status is TaskStatus.RUNNING
     assert manager.is_cancelled(task) is True
+
+
+def test_cancel_running_is_visible_to_other_manager(tmp_path):
+    store = TaskStore(tmp_path / "tasks.db")
+    runner = TaskManager(store)
+    task = runner.create(TaskType.COMPRESS, "a", "a.7z")
+    runner.start(task)
+
+    TaskManager(store).cancel(task.id or 0)
+
+    assert runner.is_cancelled(task) is True
+    assert runner.get(task.id or 0).status is TaskStatus.RUNNING
+
+
+def test_terminal_transition_clears_cancel_marker(tmp_path):
+    manager = make_manager(tmp_path)
+    task = manager.create(TaskType.UPLOAD, "a", "/apps/a")
+    manager.start(task)
+    manager.cancel(task.id or 0)
+    marker = tmp_path / "cancel" / f"{task.id}.cancel"
+    assert marker.exists()
+
+    manager.transition(task, TaskStatus.CANCELLED)
+
+    assert not marker.exists()
+
+
+def test_resume_clears_stale_cancel_marker(tmp_path):
+    manager = make_manager(tmp_path)
+    task = manager.create(TaskType.UPLOAD, "a", "/apps/a")
+    manager.start(task)
+    manager.cancel(task.id or 0)
+    manager.pause(task, "中断")
+    marker = tmp_path / "cancel" / f"{task.id}.cancel"
+    assert marker.exists()
+
+    resumed = manager.resume(task.id or 0)
+
+    assert resumed.status is TaskStatus.RUNNING
+    assert not marker.exists()
 
 
 def test_cancel_completed_raises(tmp_path):

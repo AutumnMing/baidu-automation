@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from baidu_automation.core.config import (
     Settings,
@@ -149,3 +150,58 @@ def test_public_dict_includes_account(tmp_path):
     public = settings.to_public_dict()
     assert public["account"] == "work"
     assert public["profile_dir"] == str(tmp_path / "profiles" / "work")
+
+
+def test_compress_defaults():
+    settings = Settings()
+    assert settings.sevenzip_path is None
+    assert settings.compress_format == "7z"
+    assert settings.compress_level == 5
+    assert settings.compress_volume_size is None
+
+
+def test_compress_env_overrides(monkeypatch):
+    monkeypatch.setenv("BD_COMPRESS_FORMAT", "ZIP")
+    monkeypatch.setenv("BD_COMPRESS_LEVEL", "9")
+    monkeypatch.setenv("BD_COMPRESS_VOLUME_SIZE", "500M")
+    settings = Settings()
+    assert settings.compress_format == "zip"
+    assert settings.compress_level == 9
+    assert settings.compress_volume_size == "500m"
+
+
+def test_blank_compress_values_mean_unset(monkeypatch):
+    monkeypatch.setenv("BD_SEVENZIP_PATH", "")
+    monkeypatch.setenv("BD_COMPRESS_VOLUME_SIZE", "")
+    settings = Settings()
+    assert settings.sevenzip_path is None
+    assert settings.compress_volume_size is None
+
+
+@pytest.mark.parametrize("value", ["rar", "tar", ""])
+def test_compress_format_rejects_invalid(monkeypatch, value):
+    monkeypatch.setenv("BD_COMPRESS_FORMAT", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("value", ["-1", "10"])
+def test_compress_level_rejects_out_of_range(monkeypatch, value):
+    monkeypatch.setenv("BD_COMPRESS_LEVEL", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("value", ["500mb", "abc", "1.5g"])
+def test_compress_volume_size_rejects_invalid(monkeypatch, value):
+    monkeypatch.setenv("BD_COMPRESS_VOLUME_SIZE", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_public_dict_includes_compress_settings():
+    public = Settings().to_public_dict()
+    assert public["sevenzip_path"] is None
+    assert public["compress_format"] == "7z"
+    assert public["compress_level"] == 5
+    assert public["compress_volume_size"] is None

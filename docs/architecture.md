@@ -18,6 +18,7 @@
 | HTTP | httpx 0.28（同步客户端） |
 | 日志 | loguru 0.8（filter 阶段脱敏） |
 | 本地存储 | SQLite（任务库）、TOML（账户档）、DPAPI（令牌） |
+| 本地压缩 | 7-Zip 命令行（`7z` / `7zz`），子进程调用 |
 | 可选服务 | FastAPI 0.162 + uvicorn 0.54 |
 | 可选 MCP | mcp 2.3（stdio） |
 | 质量门禁 | pytest 8.4、ruff 0.17、mypy 1.20 |
@@ -47,6 +48,9 @@ baidu-automation/
 │   │   ├── upload.py
 │   │   ├── download.py
 │   │   └── progress.py
+│   ├── adapters/sevenzip/       # 本地 7-Zip 执行
+│   │   ├── __init__.py
+│   │   └── runner.py
 │   ├── api/                     # 官方接口封装
 │   │   ├── base.py
 │   │   ├── auth.py
@@ -56,6 +60,8 @@ baidu-automation/
 │   ├── services/                # 业务编排
 │   │   ├── auth_service.py
 │   │   ├── batch_service.py
+│   │   ├── compress_pipeline.py
+│   │   ├── compress_service.py
 │   │   ├── download_service.py
 │   │   ├── file_service.py
 │   │   ├── upload_service.py
@@ -67,6 +73,7 @@ baidu-automation/
 │   │   ├── files.py
 │   │   ├── upload.py
 │   │   ├── download.py
+│   │   ├── compress.py
 │   │   ├── task.py
 │   │   ├── user.py
 │   │   ├── deps.py
@@ -93,7 +100,7 @@ baidu-automation/
 | --- | --- | --- | --- |
 | 入口层 | `cli/`、`sdk.py`、`server/`、`mcp_server.py` | 编排层、基础设施层 | 除 `cli` 外不直接调用 `api/` |
 | 编排层 | `services/`、`runtime.py` | 协议层、基础设施层 | 不解析命令行参数、不直接打印输出 |
-| 协议层 | `adapters/baidu/`、`api/` | 基础设施层 | 不承载业务流程、不读写任务库 |
+| 协议层 | `adapters/baidu/`、`adapters/sevenzip/`、`api/` | 基础设施层 | 不承载业务流程、不读写任务库 |
 | 基础设施层 | `core/`、`storage/`、`tasks/` | 仅 `core` 与模型 | 不发起百度 HTTP 请求 |
 
 补充约定：
@@ -124,6 +131,7 @@ graph TD
     subgraph Proto["协议与接口层"]
         ADP["adapters/baidu/"]
         API["api/"]
+        SZ["adapters/sevenzip/"]
     end
 
     subgraph Infra["基础设施层"]
@@ -153,6 +161,7 @@ graph TD
 
     SVC --> ADP
     SVC --> API
+    SVC --> SZ
     SVC --> TASKS
     SVC --> STO
     SVC --> CORE
@@ -167,6 +176,7 @@ graph TD
     ADP --> CORE
     API --> ADP
     API --> CORE
+    SZ --> CORE
 
     TASKS --> STO
     TASKS --> CORE
@@ -180,7 +190,7 @@ graph TD
 
     class CLI,MCP,SRV,SDK entry;
     class SVC,RT biz;
-    class ADP,API proto;
+    class ADP,API,SZ proto;
     class CORE,STO,TASKS infra;
 ```
 
@@ -198,11 +208,14 @@ graph TD
 | `api/files.py` | 文件查询与管理接口 | `listall` 受目录限制，递归用 `list` 逐层展开 |
 | `api/transfer.py` | 预上传、分片、合并、直链 | `meta` 的 `dlink=1` 不返回直链，必须走 `filemetas` |
 | `services/batch_service.py` | 批量传输、任务记录、失败汇总 | 单文件抛异常；目录方法逐项收集失败 |
+| `adapters/sevenzip/runner.py` | 7z 定位、压缩、进度、取消、校验 | 写临时文件后原子改名；密码不出现在日志 |
+| `services/compress_service.py` | 第一层扫描、命名、跳过、压缩、删源判断 | 输出目录等于源目录时排除已生成的压缩包 |
+| `services/compress_pipeline.py` | 压缩后逐包上传、上传成功后才删源 | 任一分卷失败则不删源 |
 | `services/file_service.py` | 路径校验、目录树、范围探测 | `ScopeProbe` 区分「列表可见范围」与「受限接口范围」 |
 | `storage/token_store.py` | 令牌加密落盘 | Windows DPAPI，同机同用户；其他平台 0600 明文 |
 | `storage/profile_store.py` | 账户档元数据与身份绑定 | `profile.toml` 为权威来源 |
 | `storage/task_store.py` | 任务库 | 每次操作独立连接，WAL |
-| `tasks/manager.py` | 状态流转、取消、中断恢复 | 只恢复真正中断的 `RUNNING` 任务 |
+| `tasks/manager.py` | 状态流转、取消、中断恢复 | 只恢复真正中断的 `RUNNING` 任务；跨进程取消用标记文件 |
 | `server/executor.py` | 后台传输 | HTTP 立即返回 `task_id`，线程池执行 |
 | `mcp_server.py` | MCP 工具注册 | 破坏性操作需显式 `confirm` |
 
@@ -356,6 +369,41 @@ flowchart TD
 | `from_settings(settings)` | 按 `settings.account` 加载 |
 | `from_token(token, app_name=...)` | 外部注入令牌，不读写本地存储，适合 CI/容器 |
 
+### 6.7 本地批量压缩
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant CLI as cli/compress.py
+    participant CS as CompressService
+    participant Z as SevenZipRunner
+    participant PS as CompressPipelineService
+    participant BS as BatchService
+    participant DB as TaskStore
+
+    CLI->>CS: compress_dir(...)
+    loop 第一层每个子项
+        CS->>DB: create/start COMPRESS
+        CS->>Z: compress(source, target)
+        Z->>Z: 写临时文件 -> 7z t -> 原子改名
+        CS->>DB: complete / fail / cancelled
+    end
+    alt --upload
+        CS-->>PS: CompressResult
+        loop 每个压缩包或分卷
+            PS->>BS: upload_file(...)
+            BS->>DB: UPLOAD 任务
+        end
+        PS->>CS: 全部成功后 delete_source
+    end
+```
+
+关键点：
+
+- 输出目录默认等于源目录；扫描时会排除形如 `<已有子项>.7z[.001]` 的旧压缩包，避免递归压缩。
+- `bd task cancel` 在另一个进程写入 `<profile>/cancel/<id>.cancel`；运行中的压缩进程轮询该标记并终止 7z。
+- 压缩任务不支持 `bd task resume`，重新执行 `bd compress dir` 时会跳过已存在的压缩包。
+
 ## 7. 循环依赖与边界说明
 
 包级扫描发现 3 处回边，均为有意设计，模块粒度上不会造成导入失败：
@@ -376,7 +424,8 @@ flowchart TD
 │       ├── profile.toml          # uk、百度账号名、应用名、绑定时间
 │       ├── token.dat             # DPAPI 加密令牌
 │       ├── token.lock            # 刷新互斥锁
-│       └── tasks.db              # 账户级任务库（WAL）
+│       ├── tasks.db              # 账户级任务库（WAL）
+│       └── cancel\               # 跨进程取消标记 <task_id>.cancel
 └── logs\
     └── <alias>\                  # 日志放在 profiles 之外，避免 Windows 句柄占用
 ```
@@ -394,6 +443,8 @@ flowchart TD
 | 新增 HTTP 端点 | `server/models.py` + `server/routes.py` |
 | 新增 MCP 工具 | `mcp_server.py` 薄封装 `Baidu` |
 | 新增存储后端 | `storage/` 增加实现，保持 `TaskStore` / `TokenStore` 接口形状 |
+| 新增压缩格式 | `adapters/sevenzip/runner.py` 的参数拼装 + `services/compress_service.py` 的校验 |
+| 新增压缩后处理 | `services/compress_pipeline.py`，保持 `CompressService` 只负责压缩 |
 | 新增平台支持 | `core/lock.py`、`storage/token_store.py`、`core/process.py` 的分支实现 |
 
 ## 10. 与历史文档的关系

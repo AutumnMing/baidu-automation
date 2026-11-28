@@ -14,6 +14,7 @@ graph TD
     subgraph Proto["协议与接口层"]
         ADP["adapters/baidu/"]
         API["api/"]
+        SZ["adapters/sevenzip/"]
     end
 
     subgraph Infra["基础设施层"]
@@ -43,6 +44,7 @@ graph TD
 
     SVC --> ADP
     SVC --> API
+    SVC --> SZ
     SVC --> TASKS
     SVC --> STO
     SVC --> CORE
@@ -57,6 +59,7 @@ graph TD
     ADP --> CORE
     API --> ADP
     API --> CORE
+    SZ --> CORE
 
     TASKS --> STO
     TASKS --> CORE
@@ -70,5 +73,5 @@ graph TD
 
     class CLI,MCP,SRV,SDK entry;
     class SVC,RT biz;
-    class ADP,API proto;
+    class ADP,API,SZ proto;
     class CORE,STO,TASKS infra;

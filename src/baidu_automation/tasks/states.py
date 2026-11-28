@@ -21,6 +21,7 @@ class TaskType(StrEnum):
 
     UPLOAD = "UPLOAD"
     DOWNLOAD = "DOWNLOAD"
+    COMPRESS = "COMPRESS"
 
 
 TERMINAL_STATUSES = frozenset({TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED})

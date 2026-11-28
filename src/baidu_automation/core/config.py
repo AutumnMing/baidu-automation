@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from platformdirs import user_config_dir as _user_config_dir
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -70,10 +70,42 @@ class Settings(BaseSettings):
     # 下载根目录; 设置后自动追加账户子目录, 显式 --local 仍优先
     download_root: Path | None = None
 
+    # 本地批量压缩 (bd compress dir)
+    sevenzip_path: Path | None = None
+    compress_format: str = "7z"
+    compress_level: int = Field(default=5, ge=0, le=9)
+    compress_volume_size: str | None = None
+
     # 本地 HTTP 服务
     server_token: SecretStr | None = None
     server_host: str = "127.0.0.1"
     server_port: int = 8765
+
+    @field_validator("sevenzip_path", "compress_volume_size", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        """配置文件与 .env 中的空字符串表示未设置."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("compress_format", mode="before")
+    @classmethod
+    def _normalize_compress_format(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip().lower()
+            if value not in {"7z", "zip"}:
+                raise ValueError("compress_format 只能是 7z 或 zip")
+        return value
+
+    @field_validator("compress_volume_size")
+    @classmethod
+    def _normalize_volume_size(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not re.fullmatch(r"\d+[kKmMgGtT]?", value):
+            raise ValueError("compress_volume_size 格式应为 <数字><k|m|g|t>, 例如 500m")
+        return value.lower()
 
     @classmethod
     def settings_customise_sources(
@@ -184,6 +216,10 @@ class Settings(BaseSettings):
             "profile_dir": str(self.profile_dir),
             "verify_account": self.verify_account,
             "download_root": str(self.download_root) if self.download_root else None,
+            "sevenzip_path": str(self.sevenzip_path) if self.sevenzip_path else None,
+            "compress_format": self.compress_format,
+            "compress_level": self.compress_level,
+            "compress_volume_size": self.compress_volume_size,
             "server_token": "***" if self.server_token else None,
             "server_host": self.server_host,
             "server_port": self.server_port,

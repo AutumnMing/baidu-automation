@@ -16,14 +16,17 @@
 | Phase 4 | 上传模块 | ✅ 完成 | 三阶段分片上传、进度回调、`upload file` / `upload dir` |
 | Phase 5 | 下载模块 | ✅ 完成 | 流式下载、Range 断点续传、`download file` / `download dir` |
 | Phase 6 | 任务管理与并发控制 | ✅ 完成 | SQLite 任务库、`task` 命令、并发控制、`--json` 输出 |
+| 扩展 | 本地批量压缩 | ✅ 完成 | 7-Zip 压缩、可选上传、`compress dir`、`COMPRESS` 任务 |
 
-当前版本 `0.2.0`：367 个单元测试通过（需真实账号的集成测试默认跳过），覆盖率 90%，`ruff` 与 `mypy` 无告警。
+当前版本 `0.2.0`：419 个单元测试通过、1 个平台相关用例跳过（需真实账号的集成测试默认跳过），覆盖率 88%，`ruff` 与 `mypy` 无告警。
+本地压缩的完整设计与取舍见 [docs/p4-task-plan.md](docs/p4-task-plan.md)。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
 
 - Python 3.13+
 - Windows 10/11（其他平台未验证）
+- 7-Zip（可选，仅 `bd compress dir` 需要；支持 `7z` 在 PATH 或 `BD_SEVENZIP_PATH`）
 
 ## 安装
 
@@ -55,6 +58,11 @@ cp .env.example .env
 | `BD_VERIFY_ACCOUNT` | 可选，是否校验令牌与账户档绑定的账号一致，默认 `true` |
 | `BD_DOWNLOAD_ROOT` | 可选，下载根目录；设置后自动追加账户子目录 |
 | `BD_USER_CONFIG_DIR` | 可选，配置根目录，默认 `%LOCALAPPDATA%\baidu-automation` |
+| `BD_SEVENZIP_PATH` | 可选，7z 可执行文件路径；留空时自动查找 |
+| `BD_COMPRESS_FORMAT` | 可选，默认压缩格式 `7z` / `zip`，默认 `7z` |
+| `BD_COMPRESS_LEVEL` | 可选，默认压缩级别 0–9，默认 `5` |
+| `BD_COMPRESS_VOLUME_SIZE` | 可选，默认分卷大小，例如 `500m`；留空不分卷 |
+| `BD_7Z_PASSWORD` | 可选，压缩密码来源；只在运行时读取，不写入配置、任务库或日志 |
 
 配置优先级：命令行参数 > 环境变量 / `.env` > `config/default.toml` > 代码默认值。
 
@@ -282,7 +290,30 @@ bd download dir /apps/autobp/photos --local D:\photos
 bd download file /apps/autobp/a.zip --local D:\Downloads --no-resume
 ```
 
-任务管理（每次上传/下载都会落一条记录到 SQLite）：
+本地批量压缩（需要本机 7-Zip；源目录第一层的每个子项各压成一个包）：
+
+```bash
+bd compress dir D:\data\photos
+```
+
+```bash
+bd compress dir D:\data\photos --output D:\data\archives --format 7z --level 9
+```
+
+```bash
+bd compress dir D:\data\photos --upload --remote /apps/autobp/backup
+```
+
+```bash
+bd compress dir D:\data\photos --upload --delete-source --yes
+```
+
+默认不删除源。`--delete-source` 必须等 `7z t` 校验通过，且（如启用上传）全部分卷上传成功后才删除；
+非交互环境必须同时传 `--yes`。密码从 `BD_7Z_PASSWORD` 读取，或加 `--password-prompt` 交互输入，
+不会写入任务库或日志。压缩任务以 `COMPRESS` 类型出现在 `bd task list`；压缩任务不支持
+`bd task resume`，重新执行命令即可，已存在的压缩包默认跳过。
+
+任务管理（每次上传/下载/压缩都会落一条记录到 SQLite）：
 
 ```bash
 bd task list
@@ -416,6 +447,10 @@ bd version
 | 旧数据未迁移 | 目标目录已存在同名文件；手工确认后删除其一，再运行 `bd account list` 触发迁移 |
 | 远端路径超出应用目录范围 | `allow_arbitrary_path` 为 `false` 时的本地校验；确认要访问其他目录就设为 `true` |
 | `bd files list /` 报路径非法 | Git Bash 会把单独的 `/` 转成 Git 安装目录；改用 `bd files list //` 或加 `MSYS_NO_PATHCONV=1` |
+| 未找到 7-Zip 可执行文件 | 安装 7-Zip，或设置 `BD_SEVENZIP_PATH` 指向 `7z.exe` |
+| 非交互环境使用 `--delete-source` 被拒绝 | 同时传 `--yes`；该操作不可恢复，脚本中请确认源目录 |
+| 压缩任务无法 `bd task resume` | 压缩任务不支持恢复；重新执行 `bd compress dir`，已有压缩包会跳过 |
+| 分卷上传只成功一部分 | 该子项的源不会删除；在 `bd task list` 查看失败的 `UPLOAD` 任务后重试 |
 
 ## 文档
 
@@ -429,6 +464,7 @@ bd version
 - [docs/cli-json-contract.md](docs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码
 - [docs/http-server.md](docs/http-server.md)：本地 HTTP 服务的认证、端点与异步传输
 - [docs/mcp-server.md](docs/mcp-server.md)：MCP 工具清单、客户端配置与安全边界
+- [docs/p4-task-plan.md](docs/p4-task-plan.md)：本地批量压缩（7-Zip）的设计、风险与验收标准
 - [docs/architecture.md](docs/architecture.md)：当前实现架构、依赖图与关键数据流
 - [docs/code_index.md](docs/code_index.md)：逐文件功能索引与符号清单
 - [docs/INSTALL.md](docs/INSTALL.md)：环境依赖、安装、配置与部署验证

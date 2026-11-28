@@ -79,6 +79,12 @@ class StorageError(BaiduAutomationError):
     exit_code = 10
 
 
+class CompressError(BaiduAutomationError):
+    """本地压缩流程失败: 7z 缺失、压缩失败、校验不通过等."""
+
+    exit_code = 11
+
+
 class NetworkError(BaiduAutomationError):
     """网络层失败: 连接失败、超时、DNS 解析错误等."""
 
@@ -122,6 +128,7 @@ _ERROR_CODES: tuple[tuple[type[BaiduAutomationError], str], ...] = (
     (NetworkError, "NETWORK"),
     (HTTPError, "HTTP"),
     (StorageError, "STORAGE"),
+    (CompressError, "COMPRESS"),
 )
 
 

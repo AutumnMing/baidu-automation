@@ -21,3 +21,13 @@ auto_refresh = true
 # 默认 true: 本项目使用的应用可访问全盘
 # 若换用了受目录限制的应用(2026-06-03 之后创建), 请改为 false 以便在本地就拦住越界路径
 allow_arbitrary_path = true
+
+# 本地批量压缩 (bd compress dir)
+# 7-Zip 可执行文件路径; 留空时依次查找 PATH 与常见安装目录
+sevenzip_path = ""
+# 默认压缩格式: 7z / zip
+compress_format = "7z"
+# 默认压缩级别: 0-9
+compress_level = 5
+# 默认分卷大小, 例如 "500m"; 留空表示不分卷
+compress_volume_size = ""

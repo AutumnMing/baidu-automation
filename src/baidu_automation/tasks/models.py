@@ -14,7 +14,7 @@ def _now() -> str:
 
 @dataclass
 class Task:
-    """一次上传或下载任务."""
+    """一次上传、下载或压缩任务."""
 
     type: TaskType
     source: str

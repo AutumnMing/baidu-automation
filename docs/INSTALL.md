@@ -10,6 +10,7 @@
 | Python | 3.13 及以上 |
 | 网络 | 可访问 `openapi.baidu.com`、`pan.baidu.com`、`d.pcs.baidu.com` |
 | 百度账号 | 已完成开放平台应用创建，取得 AppKey / SecretKey |
+| 7-Zip | 可选，仅 `bd compress dir` 需要；需可执行 `7z` / `7zz` |
 
 Windows 依赖系统 DPAPI 加密令牌；其他平台会降级为 0600 权限的明文文件，安全性与验证程度均较低。
 
@@ -84,6 +85,11 @@ cp .env.example .env
 | `BD_VERIFY_ACCOUNT` | `true` | 是否校验令牌归属与账户档绑定一致 |
 | `BD_DOWNLOAD_ROOT` | 空 | 下载根目录；设置后自动追加账户子目录 |
 | `BD_USER_CONFIG_DIR` | `%LOCALAPPDATA%\baidu-automation` | 配置根目录 |
+| `BD_SEVENZIP_PATH` | 空 | 7z 可执行文件路径；留空时查找 PATH 与常见安装目录 |
+| `BD_COMPRESS_FORMAT` | `7z` | 默认压缩格式：`7z` / `zip` |
+| `BD_COMPRESS_LEVEL` | `5` | 默认压缩级别 0–9 |
+| `BD_COMPRESS_VOLUME_SIZE` | 空 | 默认分卷大小，例如 `500m`；留空不分卷 |
+| `BD_7Z_PASSWORD` | 空 | 压缩密码来源；运行时读取，不写入配置、任务库或日志 |
 | `BD_SERVER_TOKEN` | 空 | HTTP 服务访问令牌，至少 16 个字符 |
 | `BD_SERVER_HOST` | `127.0.0.1` | HTTP 监听地址，只允许回环地址 |
 | `BD_SERVER_PORT` | `8765` | HTTP 监听端口 |
@@ -202,6 +208,22 @@ claude mcp add baidu-automation -- bd mcp
 
 工具清单与客户端配置见 [mcp-server.md](mcp-server.md)。
 
+### 6.3 本地批量压缩
+
+安装 7-Zip 并确认 `7z` 在 PATH 中，或设置 `BD_SEVENZIP_PATH`：
+
+```powershell
+& "C:\Program Files\7-Zip\7z.exe" i
+```
+
+```bash
+bd compress dir D:\data\photos
+```
+
+需要压缩后上传时加 `--upload --remote /apps/{应用名}/backup`；需要删除源时加
+`--delete-source --yes`，仅在 `7z t` 校验通过且全部分卷上传成功后才会删除。
+完整选项见 [README.md](../README.md) 与 [p4-task-plan.md](p4-task-plan.md)。
+
 ## 7. 数据目录
 
 默认根目录：`%LOCALAPPDATA%\baidu-automation`（可用 `BD_USER_CONFIG_DIR` 覆盖）。
@@ -248,6 +270,7 @@ baidu-automation\
 | 未配置应用凭据 | 在 `.env` 中填写 `BD_APP_KEY` / `BD_APP_SECRET` |
 | `BD_SERVER_TOKEN` 过短 | 至少 16 个字符，重新生成 |
 | Git Bash 下 `/` 被转换 | 使用 `//` 或设置 `MSYS_NO_PATHCONV=1` |
+| 未找到 7-Zip | 安装 7-Zip，或设置 `BD_SEVENZIP_PATH` |
 | 令牌无法解密 | 换机 / 换用户后重新 `bd auth login` |
 
 更多运行期问题见 [dev_troubleshoot.md](dev_troubleshoot.md) 与 [README.md](../README.md) 的「故障排查」。

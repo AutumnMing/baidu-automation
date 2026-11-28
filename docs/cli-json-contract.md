@@ -90,10 +90,11 @@ schema 1 保持历史行为：成功数据写 stdout，错误文本写 stderr，
 | `NETWORK` | 8 | 网络失败 |
 | `HTTP` | 9 | HTTP 状态码异常 |
 | `STORAGE` | 10 | 本地持久化失败 |
+| `COMPRESS` | 11 | 本地压缩失败（7z 缺失、执行失败、校验不通过） |
 | `ERROR` | 1 | 未分类错误 |
 
-批量上传/下载部分失败时，命令仍输出成功结构体（`data.failed > 0`），随后以退出码 `1` 结束；
-此时不会额外输出失败结构体。
+批量上传/下载/压缩部分失败时，命令仍输出成功结构体（`data.failed > 0`），随后以退出码 `1` 结束；
+此时不会额外输出失败结构体。压缩被取消时 `data.cancelled` 为 `true`，同样以退出码 `1` 结束。
 
 ## 5. 各命令的 `data`
 
@@ -187,7 +188,7 @@ schema 1 保持历史行为：成功数据写 stdout，错误文本写 stderr，
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | `int \| null` | 任务 ID |
-| `type` | `string` | `UPLOAD` 或 `DOWNLOAD` |
+| `type` | `string` | `UPLOAD`、`DOWNLOAD` 或 `COMPRESS` |
 | `source` | `string` | 本地路径或远端路径 |
 | `target` | `string` | 对应目标 |
 | `size` | `int` | 总字节数 |
@@ -198,6 +199,33 @@ schema 1 保持历史行为：成功数据写 stdout，错误文本写 stderr，
 | `created_at` | `string` | ISO 时间 |
 | `updated_at` | `string` | ISO 时间 |
 | `percent` | `float` | 进度百分比 |
+
+### 5.10 `compress dir --json`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `total` | `int` | 第一层子项数 |
+| `succeeded` | `int` | 压缩成功数（不含跳过） |
+| `skipped` | `int` | 已存在压缩包而跳过的数量 |
+| `failed` | `int` | 失败数 |
+| `cancelled` | `bool` | 是否被取消 |
+| `items` | `array` | 每项一个子项结果 |
+
+`items` 每项：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `source` | `string` | 源子项绝对路径 |
+| `target` | `string` | 压缩包基准路径（分卷时为 `.7z` 名） |
+| `archives` | `string[]` | 实际压缩包文件；分卷包含全部 `.001` 等分卷 |
+| `task_id` | `int \| null` | `COMPRESS` 任务 ID；跳过项为 `null` |
+| `status` | `string` | 任务状态；跳过项为 `SKIPPED` |
+| `skipped` | `bool` | 是否跳过 |
+| `error` | `string` | 失败原因，成功时为空串 |
+| `uploads` | `array` | 仅 `--upload` 时存在；每项 `{"path": string, "task_id": int, "status": string, "error": string}` |
+| `deleted_source` | `bool` | 仅 `--upload` 时存在；源是否已删除 |
+
+`uploads` 中每个分卷各对应一条 `UPLOAD` 任务；任一分卷失败时该子项 `error` 非空，源不会被删除。
 
 ## 6. schema 1 与 schema 2 的差异
 

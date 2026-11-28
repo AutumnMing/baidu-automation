@@ -100,12 +100,18 @@ def resume_task(
     """恢复已暂停或失败的任务.
 
     下载任务会从本地已下载部分继续; 上传任务会重新上传(官方协议不保留上传会话)。
+    压缩任务不支持恢复, 请重新执行 `bd compress dir`。
     """
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
     task = manager.get(task_id)
     if task.status == TaskStatus.COMPLETED:
         raise TaskError("任务已完成, 无需恢复")
+    if task.type == TaskType.COMPRESS:
+        raise TaskError(
+            "压缩任务不支持恢复",
+            detail="请重新执行 bd compress dir, 已存在的压缩包会默认跳过",
+        )
 
     # 必须用 resume 返回的任务对象: 它是状态已流转到 RUNNING 的新实例,
     # 沿用旧对象后续 complete/fail 会因状态不匹配而失败
@@ -122,7 +128,7 @@ def resume_task(
                     name=target.name,
                     resume=True,
                 )
-            else:
+            elif task.type == TaskType.UPLOAD:
                 uploader = UploadService(client)
                 remote = PurePosixPath(task.target)
                 uploader.upload_file(
@@ -131,6 +137,8 @@ def resume_task(
                     name=remote.name,
                     overwrite=True,
                 )
+            else:
+                raise TaskError("不支持的任务类型", detail=task.type.value)
         except BaiduAutomationError as exc:
             manager.fail(task, str(exc))
             raise

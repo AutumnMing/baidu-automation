@@ -6,6 +6,7 @@ from baidu_automation.core.exceptions import (
     APIError,
     AuthenticationError,
     BaiduAutomationError,
+    CompressError,
     ConfigError,
     DownloadError,
     TaskError,
@@ -20,6 +21,7 @@ def test_all_errors_share_base():
         APIError,
         UploadError,
         DownloadError,
+        CompressError,
         TaskError,
     ):
         assert issubclass(cls, BaiduAutomationError)
@@ -33,6 +35,7 @@ def test_exit_codes_are_distinct():
         APIError.exit_code,
         UploadError.exit_code,
         DownloadError.exit_code,
+        CompressError.exit_code,
         TaskError.exit_code,
     ]
     assert len(set(codes)) == len(codes)

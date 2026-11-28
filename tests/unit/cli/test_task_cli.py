@@ -8,6 +8,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from baidu_automation.cli.app import app
+from baidu_automation.core.exceptions import TaskError
 from baidu_automation.storage.task_store import TaskStore
 from baidu_automation.tasks.manager import TaskManager
 from baidu_automation.tasks.states import TaskType
@@ -170,3 +171,18 @@ def test_resume_completed_task_is_rejected(tmp_path, monkeypatch):
     result = runner.invoke(app, ["task", "resume", str(task.id)])
 
     assert result.exit_code != 0
+
+
+def test_resume_compress_task_is_rejected(tmp_path, monkeypatch):
+    _patch_resume(monkeypatch, tmp_path)
+    manager = TaskManager(TaskStore(_task_db(tmp_path)))
+    task = manager.create(TaskType.COMPRESS, "a", "a.7z")
+    manager.start(task)
+    manager.fail(task, "中断")
+
+    result = runner.invoke(app, ["task", "resume", str(task.id)])
+
+    assert result.exit_code != 0
+    assert isinstance(result.exception, TaskError)
+    assert "压缩任务不支持恢复" in str(result.exception)
+    assert manager.get(task.id or 0).status.value == "FAILED"

@@ -11,6 +11,7 @@ from baidu_automation import __version__
 from baidu_automation.cli import output
 from baidu_automation.cli.account import account_app
 from baidu_automation.cli.auth import auth_app
+from baidu_automation.cli.compress import compress_app
 from baidu_automation.cli.download import download_app
 from baidu_automation.cli.files import files_app
 from baidu_automation.cli.task import task_app
@@ -31,6 +32,7 @@ app.add_typer(user_app, name="user")
 app.add_typer(files_app, name="files")
 app.add_typer(upload_app, name="upload")
 app.add_typer(download_app, name="download")
+app.add_typer(compress_app, name="compress")
 app.add_typer(task_app, name="task")
 
 
