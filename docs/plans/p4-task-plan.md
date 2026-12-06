@@ -3,9 +3,9 @@
 > 更新时间：2026-11-28
 > 状态：已实施（2026-11-28）
 > 来源：由 `pikpak-automation/docs/p4-task-plan.md` 改写
-> 相关文档：[ARCHITECTURE.md](../ARCHITECTURE.md)、[architecture.md](architecture.md)、[code_index.md](code_index.md)、[后续实施计划.md](后续实施计划.md)、[cli-json-contract.md](cli-json-contract.md)
+> 相关文档：[ARCHITECTURE.md](../../ARCHITECTURE.md)、[architecture.md](../guides/architecture.md)、[code_index.md](../guides/code-index.md)、[后续实施计划.md](roadmap.md)、[cli-json-contract.md](../specs/cli-json-contract.md)
 
-> **编号说明**：本项目 [后续实施计划.md](后续实施计划.md) 中的 P4 指「多账户增强」（P4-1 至 P4-4）。本文是独立特性计划，建议单独排期，不与 P4-1 至 P4-4 混排；文件名沿用来源文档。
+> **编号说明**：本项目 [后续实施计划.md](roadmap.md) 中的 P4 指「多账户增强」（P4-1 至 P4-4）。本文是独立特性计划，建议单独排期，不与 P4-1 至 P4-4 混排；文件名沿用来源文档。
 
 ## 1. 目标
 
@@ -193,7 +193,7 @@ bd compress dir D:\data\photos --upload --delete-source --yes
   }
   ```
 
-- schema 2 由现有 `emit_json` 自动包成 `{"ok": true, "schema": 2, "data": ...}`；失败项与退出码规则补进 [cli-json-contract.md](cli-json-contract.md)。
+- schema 2 由现有 `emit_json` 自动包成 `{"ok": true, "schema": 2, "data": ...}`；失败项与退出码规则补进 [cli-json-contract.md](../specs/cli-json-contract.md)。
 - 密码、7z 完整命令行、临时文件路径不得出现在任务库、日志与 JSON 中。
 
 ### 5.6 配置

@@ -282,7 +282,7 @@
 
 - **现象**：脚本升级后解析失败。
 - **根因**：`--json-version 2` 使用统一外壳，与 schema 1 的历史形状不同。
-- **处理**：按需固定 `--json-version`；字段与错误码见 [cli-json-contract.md](cli-json-contract.md)。
+- **处理**：按需固定 `--json-version`；字段与错误码见 [cli-json-contract.md](../specs/cli-json-contract.md)。
 - **备注**：schema 2 成功写 stdout，失败写 stderr。
 
 ### 8.5 未安装可选依赖

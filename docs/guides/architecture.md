@@ -1,11 +1,11 @@
 # 当前实现架构
 
 > 本文是 `code_index` 技能生成的**实现快照**，描述 0.2.0 版本代码的实际分层、目录与调用关系。
-> 项目历史、阶段计划与设计取舍仍以根目录 [ARCHITECTURE.md](../ARCHITECTURE.md) 为准；两者冲突时，以代码与本文为准，并回头修正历史文档。
+> 项目历史、阶段计划与设计取舍仍以根目录 [ARCHITECTURE.md](../../ARCHITECTURE.md) 为准；两者冲突时，以代码与本文为准，并回头修正历史文档。
 >
 > 配套文件：
 > - [architecture.mmd](architecture.mmd)：模块依赖图源文件
-> - [code_index.md](code_index.md)：逐文件功能索引
+> - [code-index.md](code-index.md)：逐文件功能索引
 
 ## 1. 技术栈
 
@@ -452,7 +452,7 @@ sequenceDiagram
 | 文档 | 定位 |
 | --- | --- |
 | 本文 | 当前代码实际架构，随代码更新 |
-| [ARCHITECTURE.md](../ARCHITECTURE.md) | 项目目标、设计原则、阶段计划与历史决策 |
-| [docs/对外能力方案.md](对外能力方案.md) | SDK / JSON 契约 / HTTP / MCP 的演进方案 |
-| [docs/多账户隔离设计.md](多账户隔离设计.md) | 账户目录、迁移与并发控制的设计依据 |
-| [docs/code_index.md](code_index.md) | 逐文件符号与接口索引 |
+| [ARCHITECTURE.md](../../ARCHITECTURE.md) | 项目目标、设计原则、阶段计划与历史决策 |
+| [external-capabilities.md](../plans/external-capabilities.md) | SDK / JSON 契约 / HTTP / MCP 的演进方案 |
+| [multi-account-isolation.md](../plans/multi-account-isolation.md) | 账户目录、迁移与并发控制的设计依据 |
+| [code-index.md](code-index.md) | 逐文件符号与接口索引 |

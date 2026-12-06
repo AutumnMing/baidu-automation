@@ -2,7 +2,7 @@
 
 > 状态：待执行
 > 基线：`de6fae9`（多账户隔离已合并）
-> 关联文档：[ARCHITECTURE.md](../ARCHITECTURE.md)、[多账户隔离设计.md](多账户隔离设计.md)、[Baidu-api-reference.md](Baidu-api-reference.md)
+> 关联文档：[ARCHITECTURE.md](../../ARCHITECTURE.md)、[多账户隔离设计.md](multi-account-isolation.md)、[Baidu-api-reference.md](../specs/baidu-api-reference.md)
 
 ## 1. 范围
 
@@ -21,14 +21,14 @@ ARCHITECTURE 第 1.2 节列出的目标功能（授权、用户/容量、文件�
 
 ### P3-1 单步上传接入
 
-**现状**：`TransferAPI.rapid_upload()` 已封装单步上传（`POST /rest/2.0/pcs/file`），但只在 [phase0_probe.py](../scripts/phase0_probe.py) 中使用。产品上传无论文件大小都走 `precreate → locateupload → 分片 → create`，小文件会多一次 `create` 请求，并多算一次整文件 MD5。
+**现状**：`TransferAPI.rapid_upload()` 已封装单步上传（`POST /rest/2.0/pcs/file`），但只在 [phase0_probe.py](../../scripts/phase0_probe.py) 中使用。产品上传无论文件大小都走 `precreate → locateupload → 分片 → create`，小文件会多一次 `create` 请求，并多算一次整文件 MD5。
 
 **目标**：小文件走单步上传，减少一次请求与一次整文件读取。
 
 **实施步骤**：
 
 1. 新增配置项 `single_upload_limit`（默认 4 MB，即普通账号的最小分片）。
-2. 在 [upload.py](../src/baidu_automation/adapters/baidu/upload.py) 中按文件大小分流：
+2. 在 [upload.py](../../src/baidu_automation/adapters/baidu/upload.py) 中按文件大小分流：
    - 超过阈值：保持现有分片流程；
    - 不超过阈值：`precreate`（保留冲突策略）→ `locate_upload` → `rapid_upload`。
 3. `rtype` 到 `ondup` 的映射集中在一处，并注释官方语义（`ondup` 取 `fail` / `overwrite` / `newcopy`）。
@@ -50,14 +50,14 @@ ARCHITECTURE 第 1.2 节列出的目标功能（授权、用户/容量、文件�
 
 ### P3-2 秒传与 `return_type` 处理
 
-**现状**：`precreate` 响应包含 `return_type` 与 `block_list`，但 [upload.py](../src/baidu_automation/adapters/baidu/upload.py) 未读取 `return_type`；当云端返回的待传分片为空时，代码回退为“上传全部分片”，没有利用云端已有的 block。
+**现状**：`precreate` 响应包含 `return_type` 与 `block_list`，但 [upload.py](../../src/baidu_automation/adapters/baidu/upload.py) 未读取 `return_type`；当云端返回的待传分片为空时，代码回退为“上传全部分片”，没有利用云端已有的 block。
 
 **目标**：重复上传相同内容时跳过实际传输。
 
 **实施步骤**：
 
 1. 用真实账号连续两次上传同一文件，抓取 `precreate` 响应，确认 `return_type` 的取值与后续要求（是否需要再调用 `create`）。
-2. 把验证结论补进 [Baidu-api-reference.md](Baidu-api-reference.md) 与 [phase0-results.md](phase0-results.md)。
+2. 把验证结论补进 [Baidu-api-reference.md](../specs/baidu-api-reference.md) 与 [phase0-results.md](phase0-results.md)。
 3. 在适配层按确认后的条件短路：云端已具备全部 block 时直接返回 `UploadResult`，不再 `locateupload`、不再传分片。
 4. 单元测试覆盖 `return_type` 两种取值；端到端验证第二次上传无分片请求。
 
@@ -75,7 +75,7 @@ ARCHITECTURE 第 1.2 节列出的目标功能（授权、用户/容量、文件�
 
 ### P4-1 profile 级配置覆盖
 
-**现状**：`profile.toml` 已记录 `app_name`，但只用于展示；[config.py](../src/baidu_automation/core/config.py) 的配置源在实例化前确定，拿不到命令行 `--account`。结果是不同账户无法使用不同的 `app_name` / `allow_arbitrary_path` / `download_root`。
+**现状**：`profile.toml` 已记录 `app_name`，但只用于展示；[config.py](../../src/baidu_automation/core/config.py) 的配置源在实例化前确定，拿不到命令行 `--account`。结果是不同账户无法使用不同的 `app_name` / `allow_arbitrary_path` / `download_root`。
 
 **目标**：每个账户可用 `<user_config_dir>/profiles/<别名>/config.toml` 覆盖非敏感配置。
 
@@ -161,7 +161,7 @@ ARCHITECTURE 第 1.2 节列出的目标功能（授权、用户/容量、文件�
 
 1. 新建 `scripts/boundary_check.py`，沿用 `phase0_probe.py` 的记录格式（PASS/FAIL/SKIP）。
 2. 所有会写远端的用例使用独立临时目录，结束时清理。
-3. 结果写入 `docs/phase0-results.md` 或新建的边界验证报告，并在 [Baidu-api-reference.md](Baidu-api-reference.md) 的 TBD 表更新结论。
+3. 结果写入 `docs/phase0-results.md` 或新建的边界验证报告，并在 [Baidu-api-reference.md](../specs/baidu-api-reference.md) 的 TBD 表更新结论。
 
 **验收标准**：每项都有结论（PASS / FAIL / 暂不适用）与原始响应片段；失败项对应到明确的后续修复任务。
 

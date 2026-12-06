@@ -2,7 +2,7 @@
 
 > 状态：已实现（阶段 3）
 > 适用版本：`0.2.0`+
-> 关联文档：[对外能力方案.md](对外能力方案.md)、[cli-json-contract.md](cli-json-contract.md)
+> 关联文档：[对外能力方案.md](../plans/external-capabilities.md)、[cli-json-contract.md](cli-json-contract.md)
 
 ## 1. 定位
 

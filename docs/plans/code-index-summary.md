@@ -5,11 +5,11 @@
 
 ## 1. 完成清单
 
-- [x] 代码功能索引已完成　→ [code_index.md](code_index.md)
-- [x] 项目架构文档 + Mermaid 图已生成　→ [architecture.md](architecture.md)、[architecture.mmd](architecture.mmd)
-- [x] 开发踩坑记录文档已创建　→ [dev_troubleshoot.md](dev_troubleshoot.md)
-- [x] README、INSTALL 文档齐全　→ [README.md](../README.md)（已存在，追加索引）、[INSTALL.md](INSTALL.md)
-- [x] 模块依赖关系梳理完成　→ [architecture.md](architecture.md) 第 4、7 节
+- [x] 代码功能索引已完成　→ [code_index.md](../guides/code-index.md)
+- [x] 项目架构文档 + Mermaid 图已生成　→ [architecture.md](../guides/architecture.md)、[architecture.mmd](../guides/architecture.mmd)
+- [x] 开发踩坑记录文档已创建　→ [dev_troubleshoot.md](../guides/dev-troubleshoot.md)
+- [x] README、INSTALL 文档齐全　→ [README.md](../../README.md)（已存在，追加索引）、[INSTALL.md](../guides/install.md)
+- [x] 模块依赖关系梳理完成　→ [architecture.md](../guides/architecture.md) 第 4、7 节
 - [x] 归档汇总清单已生成　→ 本文
 
 ## 2. 本次产物

@@ -192,7 +192,7 @@ bd config show
 bd serve --port 8765
 ```
 
-OpenAPI 文档：`http://127.0.0.1:8765/docs`。服务只监听回环地址，端点与异步传输说明见 [http-server.md](http-server.md)。
+OpenAPI 文档：`http://127.0.0.1:8765/docs`。服务只监听回环地址，端点与异步传输说明见 [http-server.md](../specs/http-server.md)。
 
 ### 6.2 MCP Server
 
@@ -206,7 +206,7 @@ bd mcp
 claude mcp add baidu-automation -- bd mcp
 ```
 
-工具清单与客户端配置见 [mcp-server.md](mcp-server.md)。
+工具清单与客户端配置见 [mcp-server.md](../specs/mcp-server.md)。
 
 ### 6.3 本地批量压缩
 
@@ -222,7 +222,7 @@ bd compress dir D:\data\photos
 
 需要压缩后上传时加 `--upload --remote /apps/{应用名}/backup`；需要删除源时加
 `--delete-source --yes`，仅在 `7z t` 校验通过且全部分卷上传成功后才会删除。
-完整选项见 [README.md](../README.md) 与 [p4-task-plan.md](p4-task-plan.md)。
+完整选项见 [README.md](../../README.md) 与 [p4-task-plan.md](../plans/p4-task-plan.md)。
 
 ## 7. 数据目录
 
@@ -273,4 +273,4 @@ baidu-automation\
 | 未找到 7-Zip | 安装 7-Zip，或设置 `BD_SEVENZIP_PATH` |
 | 令牌无法解密 | 换机 / 换用户后重新 `bd auth login` |
 
-更多运行期问题见 [dev_troubleshoot.md](dev_troubleshoot.md) 与 [README.md](../README.md) 的「故障排查」。
+更多运行期问题见 [dev_troubleshoot.md](dev-troubleshoot.md) 与 [README.md](../../README.md) 的「故障排查」。

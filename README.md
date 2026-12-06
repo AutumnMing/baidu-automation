@@ -19,7 +19,7 @@
 | 扩展 | 本地批量压缩 | ✅ 完成 | 7-Zip 压缩、可选上传、`compress dir`、`COMPRESS` 任务 |
 
 当前版本 `0.2.0`：419 个单元测试通过、1 个平台相关用例跳过（需真实账号的集成测试默认跳过），覆盖率 88%，`ruff` 与 `mypy` 无告警。
-本地压缩的完整设计与取舍见 [docs/p4-task-plan.md](docs/p4-task-plan.md)。
+本地压缩的完整设计与取舍见 [docs/plans/p4-task-plan.md](docs/plans/p4-task-plan.md)。
 各阶段的任务清单与验收标准见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 7 节。
 
 ## 环境要求
@@ -97,7 +97,7 @@ with Baidu.from_account("work") as bd:
 
 公开入口只有 `baidu_automation` 顶层导出的 `Baidu`、数据模型与异常；`adapters/`、`api/`
 属于内部实现，随时可能调整。完整符号清单与后续阶段（JSON 契约、HTTP 服务、MCP）
-见 [docs/对外能力方案.md](docs/对外能力方案.md)。
+见 [docs/plans/external-capabilities.md](docs/plans/external-capabilities.md)。
 
 ## HTTP 服务
 
@@ -119,7 +119,7 @@ bd serve --port 8765
 ```
 
 OpenAPI 文档位于 `http://127.0.0.1:8765/docs`。端点、异步传输模型与安全边界见
-[docs/http-server.md](docs/http-server.md)。
+[docs/specs/http-server.md](docs/specs/http-server.md)。
 
 ## MCP Server
 
@@ -139,7 +139,7 @@ bd mcp
 claude mcp add baidu-automation -- bd mcp
 ```
 
-工具清单、客户端配置与安全说明见 [docs/mcp-server.md](docs/mcp-server.md)。
+工具清单、客户端配置与安全说明见 [docs/specs/mcp-server.md](docs/specs/mcp-server.md)。
 
 ## 命令
 
@@ -358,7 +358,7 @@ bd task list --json
 bd --json-version 2 files list /apps/autobp --json
 ```
 
-逐命令字段、错误码与退出码见 [docs/cli-json-contract.md](docs/cli-json-contract.md)。
+逐命令字段、错误码与退出码见 [docs/specs/cli-json-contract.md](docs/specs/cli-json-contract.md)。
 
 配置与版本：
 
@@ -454,18 +454,28 @@ bd version
 
 ## 文档
 
-- [ARCHITECTURE.md](ARCHITECTURE.md)：架构与阶段计划
-- [docs/Baidu-api-reference.md](docs/Baidu-api-reference.md)：官方 API 参考（含实测修正）
-- [docs/phase0-results.md](docs/phase0-results.md)：Phase 0 实测结果
-- [docs/设备码授权.md](docs/设备码授权.md)：设备码授权流程
-- [docs/多账户隔离设计.md](docs/多账户隔离设计.md)：多账户隔离方案与实施计划
-- [docs/后续实施计划.md](docs/后续实施计划.md)：上传优化、账户增强、边界验证与平台支持的任务清单
-- [docs/对外能力方案.md](docs/对外能力方案.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划
-- [docs/cli-json-contract.md](docs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码
-- [docs/http-server.md](docs/http-server.md)：本地 HTTP 服务的认证、端点与异步传输
-- [docs/mcp-server.md](docs/mcp-server.md)：MCP 工具清单、客户端配置与安全边界
-- [docs/p4-task-plan.md](docs/p4-task-plan.md)：本地批量压缩（7-Zip）的设计、风险与验收标准
-- [docs/architecture.md](docs/architecture.md)：当前实现架构、依赖图与关键数据流
-- [docs/code_index.md](docs/code_index.md)：逐文件功能索引与符号清单
-- [docs/INSTALL.md](docs/INSTALL.md)：环境依赖、安装、配置与部署验证
-- [docs/dev_troubleshoot.md](docs/dev_troubleshoot.md)：认证、传输、任务与平台问题的现象、根因与处理
+完整文档目录见 [docs/README.md](docs/README.md)：
+
+- **核心参考**：
+  - [docs/tech-stack-and-structure.md](docs/tech-stack-and-structure.md)：技术栈、目录结构与四层架构
+  - [docs/dev-commands.md](docs/dev-commands.md)：本地构建、运行与测试命令
+  - [docs/coding-conventions.md](docs/coding-conventions.md)：核心代码规范、状态管理与 API 调用约定
+  - [docs/protected-configs.md](docs/protected-configs.md)：禁止随意修改的核心配置与敏感目录
+- **指南与架构（`docs/guides/`）**：
+  - [docs/guides/architecture.md](docs/guides/architecture.md)：当前实现架构、依赖图与关键数据流
+  - [docs/guides/code-index.md](docs/guides/code-index.md)：逐文件功能索引与符号清单
+  - [docs/guides/install.md](docs/guides/install.md)：环境依赖、安装、配置与部署验证
+  - [docs/guides/dev-troubleshoot.md](docs/guides/dev-troubleshoot.md)：认证、传输、任务与平台问题的现象、根因与处理
+- **接口与协议规范（`docs/specs/`）**：
+  - [docs/specs/baidu-api-reference.md](docs/specs/baidu-api-reference.md)：官方 API 参考（含实测修正）
+  - [docs/specs/cli-json-contract.md](docs/specs/cli-json-contract.md)：`--json-version 2` 的字段、错误码与退出码
+  - [docs/specs/http-server.md](docs/specs/http-server.md)：本地 HTTP 服务的认证、端点与异步传输
+  - [docs/specs/mcp-server.md](docs/specs/mcp-server.md)：MCP 工具清单、客户端配置与安全边界
+- **设计方案与历史计划（`docs/plans/`）**：
+  - [ARCHITECTURE.md](ARCHITECTURE.md)：历史总体架构与 7 阶段计划
+  - [docs/plans/phase0-results.md](docs/plans/phase0-results.md)：Phase 0 实测结果
+  - [docs/plans/device-code-auth.md](docs/plans/device-code-auth.md)：设备码授权流程
+  - [docs/plans/multi-account-isolation.md](docs/plans/multi-account-isolation.md)：多账户隔离方案与实施计划
+  - [docs/plans/roadmap.md](docs/plans/roadmap.md)：上传优化、账户增强、边界验证与平台支持的任务清单
+  - [docs/plans/external-capabilities.md](docs/plans/external-capabilities.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划
+  - [docs/plans/p4-task-plan.md](docs/plans/p4-task-plan.md)：本地批量压缩（7-Zip）的设计、风险与验收标准

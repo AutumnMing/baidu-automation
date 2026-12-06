@@ -2,7 +2,7 @@
 
 > 状态：已实现 P0/P1 与 P2 主体；profile 级配置覆盖、keyring 评估延期
 > 适用版本：0.1.0 之后
-> 相关文档：[ARCHITECTURE.md](../ARCHITECTURE.md)、[设备码授权.md](设备码授权.md)
+> 相关文档：[ARCHITECTURE.md](../../ARCHITECTURE.md)、[设备码授权.md](device-code-auth.md)
 
 ## 1. 结论
 
@@ -41,21 +41,21 @@
 
 | 维度 | 现状 | 代码位置 |
 |---|---|---|
-| 令牌 | 固定单文件 `<user_config_dir>/token.dat` | [token_store.py:57](../src/baidu_automation/storage/token_store.py:57) |
-| 任务库 | 固定单库 `<user_config_dir>/tasks.db` | [task_store.py:41](../src/baidu_automation/storage/task_store.py:41) |
-| 任务模型 | 无账户字段 | [models.py:15](../src/baidu_automation/tasks/models.py:15) |
-| 任务恢复 | 用当前令牌续传库中任意任务 | [task.py:92](../src/baidu_automation/cli/task.py:92) |
-| 本地续传 | 默认落 cwd，按本地文件大小判断 | [download_service.py:79](../src/baidu_automation/services/download_service.py:79) |
-| 日志 | 无账户上下文 | [logging.py](../src/baidu_automation/core/logging.py) |
-| 配置 | `app_name` / `app_dir` 为进程级 | [config.py:75](../src/baidu_automation/core/config.py:75) |
+| 令牌 | 固定单文件 `<user_config_dir>/token.dat` | [token_store.py:57](../../src/baidu_automation/storage/token_store.py:57) |
+| 任务库 | 固定单库 `<user_config_dir>/tasks.db` | [task_store.py:41](../../src/baidu_automation/storage/task_store.py:41) |
+| 任务模型 | 无账户字段 | [models.py:15](../../src/baidu_automation/tasks/models.py:15) |
+| 任务恢复 | 用当前令牌续传库中任意任务 | [task.py:92](../../src/baidu_automation/cli/task.py:92) |
+| 本地续传 | 默认落 cwd，按本地文件大小判断 | [download_service.py:79](../../src/baidu_automation/services/download_service.py:79) |
+| 日志 | 无账户上下文 | [logging.py](../../src/baidu_automation/core/logging.py) |
+| 配置 | `app_name` / `app_dir` 为进程级 | [config.py:75](../../src/baidu_automation/core/config.py:75) |
 
 ### 3.2 具体问题
 
 1. **覆盖**：`auth login` 成功后 `TokenStore.default()` 固定写同一路径，前一个账号的令牌被覆盖；`logout` 删除唯一令牌。
 2. **跨账户续传**：`tasks.db` 不区分账户，`bd task resume <id>` 会用**当前**令牌去续传任务表中任意记录。若该记录属于另一个账号，表现为"路径不存在 / 权限错误"，极端情况下（路径同名）会写入错误账号的远端目录。
 3. **本地文件串号**：下载续传以本地已存在文件的大小为起点，A 账号下载一半的同名文件会被 B 账号接着写。
-4. **刷新竞态**：`AuthService.refresh()` 失败时直接 `store.clear()`。两个进程同账户并发刷新时，失败的一方会把成功一方刚写入的令牌删掉（[auth_service.py:134](../src/baidu_automation/services/auth_service.py:134)）。
-5. **任务恢复竞态**：`build_tasks(recover=True)` 会把所有 RUNNING 任务标为 PAUSED，包括另一个进程正在跑的任务（[deps.py:39](../src/baidu_automation/cli/deps.py:39) 注释已承认该风险）。
+4. **刷新竞态**：`AuthService.refresh()` 失败时直接 `store.clear()`。两个进程同账户并发刷新时，失败的一方会把成功一方刚写入的令牌删掉（[auth_service.py:134](../../src/baidu_automation/services/auth_service.py:134)）。
+5. **任务恢复竞态**：`build_tasks(recover=True)` 会把所有 RUNNING 任务标为 PAUSED，包括另一个进程正在跑的任务（[deps.py:39](../../src/baidu_automation/cli/deps.py:39) 注释已承认该风险）。
 
 ### 3.3 现有可行做法
 
@@ -429,7 +429,7 @@ P0 完成后即可安全地保存并切换多个账号，任务与令牌不串�
 3. 多应用凭据是否进入范围？若一个账户对应一个开放平台应用，需要系统密钥环或每账户 `.env`，复杂度明显上升，建议单独立项。
 4. `active_profile` 是否需要在 `bd account list` 中以 `*` 标记默认账户并支持交互式选择？属于体验优化，不阻塞 P0。
 
-上述延期项与跨账户视图、导入导出等事宜已纳入 [后续实施计划.md](后续实施计划.md) 的 P4 阶段。
+上述延期项与跨账户视图、导入导出等事宜已纳入 [后续实施计划.md](roadmap.md) 的 P4 阶段。
 
 ## 附录 A：新增配置项
 

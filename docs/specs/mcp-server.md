@@ -2,7 +2,7 @@
 
 > 状态：已实现（阶段 4）
 > 适用版本：`0.2.0`+
-> 关联文档：[对外能力方案.md](对外能力方案.md)、[http-server.md](http-server.md)
+> 关联文档：[对外能力方案.md](../plans/external-capabilities.md)、[http-server.md](http-server.md)
 
 ## 1. 定位
 

@@ -2,7 +2,7 @@
 
 > 状态：schema 2 已实现；默认仍为 schema 1，计划 `0.3.0` 切换默认值
 > 适用版本：`0.2.0`+
-> 关联文档：[对外能力方案.md](对外能力方案.md)、[README.md](../README.md)
+> 关联文档：[对外能力方案.md](../plans/external-capabilities.md)、[README.md](../../README.md)
 
 ## 1. 范围
 

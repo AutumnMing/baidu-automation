@@ -18,13 +18,7 @@
     },
     "terminal.integrated.defaultLocation": "editor",
     "terminal.integrated.defaultProfile.windows": "PowerShell7",
-    // 隐藏二级侧边栏,公司专用
-    "workbench.secondarySideBar.defaultVisibility": "hidden",
-    // 排除d:\envs下所有全局Python环境，这些就不会出现在Jupyter内核选择列表
-    "jupyter.kernels.excludePythonEnvironments": [
-        "d:/envs/**",
-        "~/AppData/Local/Programs/Python/**"
-    ],
+
     // Python解释器面板：不扫描外部全局python
     // ========== Python环境扫描白名单：只在当前项目根目录查找.venv ==========
     "python-envs.workspaceSearchPaths": [
@@ -34,6 +28,7 @@
     "python.terminal.activateEnvironment": false,
     "python.terminal.shellIntegration.enabled": true,
     "python.terminal.useEnvFile": true,
+    
     // 文件隐藏
     "files.exclude": {
             "**/__pycache__": true,

@@ -3,7 +3,7 @@
 > 状态：阶段 1–4 均已实施（0.2.0）
 > 目标版本：`0.2.0`
 > 基线：`8023dff`（files list 支持递归查看目录）
-> 相关文档：[ARCHITECTURE.md](../ARCHITECTURE.md)、[后续实施计划.md](后续实施计划.md)、[多账户隔离设计.md](多账户隔离设计.md)
+> 相关文档：[ARCHITECTURE.md](../../ARCHITECTURE.md)、[后续实施计划.md](roadmap.md)、[多账户隔离设计.md](multi-account-isolation.md)
 
 ## 1. 结论
 
@@ -41,26 +41,26 @@
 
 | 能力 | 位置 | 复用价值 |
 |---|---|---|
-| 业务服务 | [services/](../src/baidu_automation/services) | 调用方无需接触 HTTP 协议与参数拼装 |
-| 客户端注入令牌 | [client.py:25](../src/baidu_automation/adapters/baidu/client.py:25) | `BaiduClient(settings, access_token=...)` 已支持外部令牌 |
-| 进度回调协议 | [progress.py](../src/baidu_automation/adapters/baidu/progress.py) | `ProgressCallback` / `DownloadProgressCallback` 已是可注入形态 |
-| 统一异常 | [exceptions.py](../src/baidu_automation/core/exceptions.py) | 10 类异常各带 `exit_code`，可映射为结构化错误 |
-| 多账户与文件锁 | [auth_service.py:117](../src/baidu_automation/services/auth_service.py:117) | 多进程共享登录态，避免争抢一次性 `refresh_token` |
-| 任务状态机 | [manager.py](../src/baidu_automation/tasks/manager.py) | 可直接作为公开的任务查询与恢复接口 |
-| 配置目录可覆盖 | [config.py:62](../src/baidu_automation/core/config.py:62) | `user_config_dir` 已可注入，便于隔离测试与多项目共存 |
+| 业务服务 | [services/](../../src/baidu_automation/services) | 调用方无需接触 HTTP 协议与参数拼装 |
+| 客户端注入令牌 | [client.py:25](../../src/baidu_automation/adapters/baidu/client.py:25) | `BaiduClient(settings, access_token=...)` 已支持外部令牌 |
+| 进度回调协议 | [progress.py](../../src/baidu_automation/adapters/baidu/progress.py) | `ProgressCallback` / `DownloadProgressCallback` 已是可注入形态 |
+| 统一异常 | [exceptions.py](../../src/baidu_automation/core/exceptions.py) | 10 类异常各带 `exit_code`，可映射为结构化错误 |
+| 多账户与文件锁 | [auth_service.py:117](../../src/baidu_automation/services/auth_service.py:117) | 多进程共享登录态，避免争抢一次性 `refresh_token` |
+| 任务状态机 | [manager.py](../../src/baidu_automation/tasks/manager.py) | 可直接作为公开的任务查询与恢复接口 |
+| 配置目录可覆盖 | [config.py:62](../../src/baidu_automation/core/config.py:62) | `user_config_dir` 已可注入，便于隔离测试与多项目共存 |
 | JSON 输出 | 各 CLI 命令 | 已有基础，但形状不统一，见 3.2 第 6 条 |
 
 ### 3.2 阻碍复用的问题
 
-1. **没有公开门面（阶段 1 已解决）**：原 [__init__.py](../src/baidu_automation/__init__.py) 只导出 `__version__`，调用方只能 import 内部路径。现在顶层导出 `Baidu`、公开模型与异常，并有契约测试锁定导出面。
+1. **没有公开门面（阶段 1 已解决）**：原 [__init__.py](../../src/baidu_automation/__init__.py) 只导出 `__version__`，调用方只能 import 内部路径。现在顶层导出 `Baidu`、公开模型与异常，并有契约测试锁定导出面。
 
-2. **装配逻辑曾位于 CLI 层（阶段 1 已解决）**：`build_client()` 负责「从存储取令牌、临近过期刷新、校验账户绑定」，原写在 `cli/deps.py`。现已下沉到 [runtime.py](../src/baidu_automation/runtime.py)，CLI 与 SDK 共用。
+2. **装配逻辑曾位于 CLI 层（阶段 1 已解决）**：`build_client()` 负责「从存储取令牌、临近过期刷新、校验账户绑定」，原写在 `cli/deps.py`。现已下沉到 [runtime.py](../../src/baidu_automation/runtime.py)，CLI 与 SDK 共用。
 
-3. **批量与任务编排曾位于 CLI 层（阶段 1 已解决）**：`upload dir` / `download dir` 的任务记录、并发调度、失败汇总原写在 `cli/upload.py` 与 `cli/download.py`。现已下沉到 [batch_service.py](../src/baidu_automation/services/batch_service.py)。
+3. **批量与任务编排曾位于 CLI 层（阶段 1 已解决）**：`upload dir` / `download dir` 的任务记录、并发调度、失败汇总原写在 `cli/upload.py` 与 `cli/download.py`。现已下沉到 [batch_service.py](../../src/baidu_automation/services/batch_service.py)。
 
 4. **数据模型稳定性（阶段 1 已缓解）**：`FileEntry`、`UploadResult`、`DownloadResult`、`Task`、`AuthStatus` 现在从顶层导出并有契约测试；1.0 之前仍允许调整，但需记录变更。
 
-5. **Python 版本门槛偏高**：`requires-python = ">=3.13"`，且 [runtime.py](../src/baidu_automation/runtime.py) 的 `run_batch[T, R]` 使用 PEP 695 泛型语法，实际下限是 3.12。其他项目若停留在 3.11 将无法安装。
+5. **Python 版本门槛偏高**：`requires-python = ">=3.13"`，且 [runtime.py](../../src/baidu_automation/runtime.py) 的 `run_batch[T, R]` 使用 PEP 695 泛型语法，实际下限是 3.12。其他项目若停留在 3.11 将无法安装。
 
 6. **JSON 输出形状不统一（阶段 2 计划）**：`files list` 输出顶层数组，`user info` 输出对象，`upload file` 输出 `{task, path, size}`，`upload dir` 输出 `{total, succeeded, failed, failures}`，且失败时没有结构化错误体。
 
@@ -72,8 +72,8 @@
 
 | 来源 | 值 |
 |---|---|
-| [config/default.toml](../config/default.toml) | `true` |
-| [config.py](../src/baidu_automation/core/config.py) 代码默认值 | 原为 `False`，阶段 1 改为 `True` |
+| [config/default.toml](../../config/default.toml) | `true` |
+| [config.py](../../src/baidu_automation/core/config.py) 代码默认值 | 原为 `False`，阶段 1 改为 `True` |
 | README 与 ARCHITECTURE 文档 | `true` |
 
 源码运行时 TOML 生效，所以实际行为一直是 `true`；但 wheel 不包含 `config/default.toml`，`DEFAULT_CONFIG_FILE` 在安装环境下不存在，于是 pip 安装后会回落到代码默认值。对外复用后，这个差异会让库用户看到与文档相反的默认行为。阶段 1 把代码默认值改为 `True`，与 TOML 和文档统一。
@@ -292,7 +292,7 @@ CLI 的上传下载命令已改为调用 `BatchService`；新增公开导出面�
 **目标**：非 Python 调用方拿到稳定的结构化输出与错误码。
 
 **实施状态**：已完成（2026-11-22）。新增 `cli/output.py`，`--json-version 2` 输出统一外壳，
-失败结构体写 stderr；契约文档见 [cli-json-contract.md](cli-json-contract.md)。
+失败结构体写 stderr；契约文档见 [cli-json-contract.md](../specs/cli-json-contract.md)。
 
 **现状问题**：各命令输出形状不同，且没有统一成功/失败外壳。
 
@@ -343,7 +343,7 @@ CLI 的上传下载命令已改为调用 `BatchService`；新增公开导出面�
 
 **实施状态**：已完成（2026-11-22）。`server/` 模块与 `bd serve` 已落地；
 传输采用「服务端本地路径」模式，未引入 multipart。端点与错误映射见
-[http-server.md](http-server.md)。
+[http-server.md](../specs/http-server.md)。
 
 **设计要点**：
 
@@ -383,7 +383,7 @@ OpenAPI 在 `/docs` 可访问；后台传输写入同一 SQLite 任务库。
 
 **实施状态**：已完成（2026-11-22）。新增 `mcp_server.py` 与 `bd mcp`，共注册 14 个工具；
 破坏性工具采用显式 `confirm=true`，而不是「默认不注册」。工具清单与客户端配置见
-[mcp-server.md](mcp-server.md)。
+[mcp-server.md](../specs/mcp-server.md)。
 
 - optional extra `[mcp]`，薄封装 `Baidu`，不重复业务逻辑。
 - 已注册工具：`list_files`、`search_files`、`file_info`、`mkdir`、`rename`、`move`、
