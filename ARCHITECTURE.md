@@ -5,7 +5,8 @@
 > Python 版本：3.13+\
 > 核心接入方式：自行实现百度网盘官方开放平台 HTTP API 客户端\
 > 工程约定：沿用现有 `pikpak_automation` 项目的目录组织和分层职责\
-> 调研文档：`docs/Baidu-api-reference.md`（官方 API 参考）、`docs/设备码授权.md`（设备码授权流程）
+> 当前实现架构与文档索引：见 [docs/README.md](docs/README.md) 与 [docs/guides/architecture.md](docs/guides/architecture.md)（本文保留项目初始设计、技术选型背景与 7 阶段实施计划）\
+> 调研文档：[docs/specs/baidu-api-reference.md](docs/specs/baidu-api-reference.md)（官方 API 参考）、[docs/plans/device-code-auth.md](docs/plans/device-code-auth.md)（设备码授权流程）
 
 ------------------------------------------------------------------------
 
@@ -56,7 +57,7 @@ Baidu Automation 是一个独立项目，与 PikPak Automation
 > 本项目当前应用的 `list`/`search` 可访问全盘，但 2026-11-21 复核发现其
 > `listall`/`meta` 等受限接口仍只允许应用目录（`20020`）。因此 CLI
 > 默认以应用目录为锚点，同时保留一个配置开关以放开任意路径；递归查看改用逐目录
-> `list`，不依赖受限的 `listall`。详见 `docs/Baidu-api-reference.md` 第 1、9 节与 `docs/phase0-results.md`。
+> `list`，不依赖受限的 `listall`。详见 [docs/specs/baidu-api-reference.md](docs/specs/baidu-api-reference.md) 第 1、9 节与 [docs/plans/phase0-results.md](docs/plans/phase0-results.md)。
 
 ------------------------------------------------------------------------
 
@@ -102,7 +103,8 @@ baidu-automation/
 │   └── default.toml
 │
 ├── scripts/
-│   └── phase0_probe.py           # Phase 0 实测脚本, 不属于产品代码
+│   ├── phase0_probe.py           # Phase 0 实测脚本, 不属于产品代码
+│   └── e2e_check.py              # CLI 全链路端到端验证脚本
 │
 ├── src/
 │   └── baidu_automation/
@@ -114,15 +116,18 @@ baidu-automation/
 │       ├── mcp_server.py          # 可选: MCP stdio 服务
 │       │
 │       ├── adapters/
-│       │   └── baidu/
+│       │   ├── baidu/
+│       │   │   ├── __init__.py
+│       │   │   ├── client.py
+│       │   │   ├── transport.py
+│       │   │   ├── auth.py
+│       │   │   ├── models.py
+│       │   │   ├── upload.py
+│       │   │   ├── download.py
+│       │   │   └── progress.py
+│       │   └── sevenzip/         # 本地 7-Zip 压缩执行与校验
 │       │       ├── __init__.py
-│       │       ├── client.py
-│       │       ├── transport.py
-│       │       ├── auth.py
-│       │       ├── models.py
-│       │       ├── upload.py
-│       │       ├── download.py
-│       │       └── progress.py
+│       │       └── runner.py
 │       │
 │       ├── api/
 │       │   ├── __init__.py
@@ -143,6 +148,7 @@ baidu-automation/
 │       │   ├── files.py
 │       │   ├── upload.py
 │       │   ├── download.py
+│       │   ├── compress.py
 │       │   └── task.py
 │       │
 │       ├── core/
@@ -162,6 +168,8 @@ baidu-automation/
 │       │   ├── file_service.py
 │       │   ├── upload_service.py
 │       │   ├── download_service.py
+│       │   ├── compress_service.py
+│       │   ├── compress_pipeline.py
 │       │   └── batch_service.py    # 带任务记录的批量传输编排
 │       │
 │       ├── storage/
@@ -599,7 +607,7 @@ API 验证结果，因此本计划不预设固定日历工期。
 | T00-07 | 编写 `Baidu-api-reference.md` | 官方 API 参考文档 | 已完成（文档 + 实测结果） |
 
 > 说明：「文档核实」指已按官方文档逐接口核对，但未用真实应用与账号调用；
-> 待实测事项集中记录在 `docs/Baidu-api-reference.md` 第 10 节。
+> 待实测事项集中记录在 [docs/specs/baidu-api-reference.md](docs/specs/baidu-api-reference.md) 第 10 节。
 
 **阶段验收：**
 
@@ -616,9 +624,9 @@ API 验证结果，因此本计划不预设固定日历工期。
 
 #### Phase 0 调研结论（2026-11-15）
 
-完整接口明细见 `docs/Baidu-api-reference.md`，此处只记录影响架构的结论。
+完整接口明细见 [docs/specs/baidu-api-reference.md](docs/specs/baidu-api-reference.md)，此处只记录影响架构的结论。
 这些结论已由 `scripts/phase0_probe.py` 用真实应用与账号实测，22 项探测全部通过，
-明细见 `docs/phase0-results.md`。
+明细见 [docs/plans/phase0-results.md](docs/plans/phase0-results.md)。
 
 1. **核心能力齐备且已验证**：上传（预上传 + 分片 + 创建文件）、下载（字节流 + Range）、
     文件查询与管理、用户信息与容量，全部实测通过，阶段门槛满足。
@@ -852,7 +860,7 @@ API 验证结果，因此本计划不预设固定日历工期。
 
 正式开发时，应以百度网盘开放平台当前正式文档、应用控制台实际权限和真实接口测试结果为准。
 
-已产出 `docs/Baidu-api-reference.md`，其中为每个接口记录：
+已产出 [docs/specs/baidu-api-reference.md](docs/specs/baidu-api-reference.md)，其中为每个接口记录：
 
 - 官方文档链接和查阅日期。
 - 应用类型及所需权限。
@@ -875,10 +883,10 @@ API 验证结果，因此本计划不预设固定日历工期。
     取 dlink 必须走 `filemetas(target)`，`meta` 不返回 dlink。
 - `[已实测]` 上传：预上传、分片、创建文件、单步上传全部成功；单步上传必须用 pcs 域名。
 - `[已实测]` 下载：`method=download` 直取字节流与 dlink 两条路线均可用，且都支持 Range（206）。
-- `[已实测]` 完整体验：22 项探测通过，明细见 `docs/phase0-results.md`。
+- `[已实测]` 完整体验：22 项探测通过，明细见 [docs/plans/phase0-results.md](docs/plans/phase0-results.md)。
 - `[待实测]` 大文件分片（> 4 MB）、分片上限 1024 的边界、dlink 过期后的续传。
 - `[待实测]` API 实际限流阈值与触发形态。
 - `[待实测]` 「快速授权」是否对本应用开放、`authorized_paths` 实际返回形态。
 
 尚未进入开发的功能（上传链路优化、账户级配置覆盖、真实账号边界验证、非 Windows
-支持等）见 [docs/后续实施计划.md](docs/后续实施计划.md)。
+支持等）见 [docs/plans/roadmap.md](docs/plans/roadmap.md)。
