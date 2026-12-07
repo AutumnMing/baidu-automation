@@ -34,7 +34,10 @@ class BaiduClient:
         self.user = UserAPI(self.transport, self.auth)
         self.files = FilesAPI(self.transport, self.auth)
         self.transfer = TransferAPI(self.transport, self.auth)
-        self.upload = UploadAdapter(self.transfer)
+        self.upload = UploadAdapter(
+            self.transfer,
+            state_dir=self.settings.profile_dir / "upload_state",
+        )
         self.download = DownloadAdapter(
             TransferDownloadSource(self.transfer),
             max_attempts=self.settings.retry_attempts,

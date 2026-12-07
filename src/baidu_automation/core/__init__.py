@@ -10,6 +10,7 @@ from baidu_automation.core.exceptions import (
     ConfigError,
     DownloadError,
     TaskError,
+    UploadCancelledError,
     UploadError,
 )
 
@@ -21,6 +22,7 @@ __all__ = [
     "DownloadError",
     "Settings",
     "TaskError",
+    "UploadCancelledError",
     "UploadError",
     "get_settings",
     "reset_settings",

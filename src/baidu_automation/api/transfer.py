@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
+
 from baidu_automation.adapters.baidu.transport import parse_payload
 from baidu_automation.api.base import BaseAPI
 from baidu_automation.core.constants import PAN_BASE, PCS_BASE
@@ -22,7 +24,7 @@ LOCATE_URL = f"{PCS_BASE}/rest/2.0/pcs/file"
 # locateupload 要求固定传 250528
 LOCATE_APPID = 250528
 
-_CONTENT_RANGE = re.compile(r"bytes\s+\d+-\d+/(\d+)")
+_CONTENT_RANGE = re.compile(r"bytes\s+(\d+)-\d+/(\d+)")
 
 
 @dataclass(frozen=True)
@@ -33,21 +35,22 @@ class DownloadStream:
     total_size: int | None
     content_type: str
     chunks: Iterator[bytes]
+    range_start: int | None = None
 
 
-def _total_size(headers: Any, start: int, status_code: int) -> int | None:
-    """从 Content-Range 或 Content-Length 推断文件总大小."""
+def _range_info(headers: Any, start: int, status_code: int) -> tuple[int | None, int | None]:
+    """从 Content-Range 或 Content-Length 推断 (range_start, total_size)."""
     content_range = headers.get("content-range")
     if content_range:
         match = _CONTENT_RANGE.search(content_range)
         if match:
-            return int(match.group(1))
+            return int(match.group(1)), int(match.group(2))
     content_length = headers.get("content-length")
     if content_length and content_length.isdigit():
         length = int(content_length)
         # 206 时 Content-Length 只是本次分段的长度
-        return length + (start if status_code == 206 else 0)
-    return None
+        return (start if status_code == 206 else 0), length + (start if status_code == 206 else 0)
+    return None, None
 
 
 class TransferAPI(BaseAPI):
@@ -76,8 +79,8 @@ class TransferAPI(BaseAPI):
             },
         )
 
-    def locate_upload(self, path: str, uploadid: str) -> str:
-        """获取本次任务的上传域名."""
+    def locate_uploads(self, path: str, uploadid: str) -> list[str]:
+        """获取本次任务的候选上传域名列表."""
         payload = self._transport.get_json(
             LOCATE_URL,
             params=self._params(
@@ -89,13 +92,17 @@ class TransferAPI(BaseAPI):
             ),
         )
         servers = [
-            item["server"]
+            str(item["server"]).rstrip("/")
             for item in payload.get("servers") or []
             if isinstance(item, dict) and item.get("server")
         ]
         if not servers:
             raise UploadError("未获取到可用上传域名", detail=str(payload)[:200])
-        return str(servers[0]).rstrip("/")
+        return servers
+
+    def locate_upload(self, path: str, uploadid: str) -> str:
+        """获取本次任务的主上传域名."""
+        return self.locate_uploads(path, uploadid)[0]
 
     def upload_part(
         self,
@@ -193,6 +200,7 @@ class TransferAPI(BaseAPI):
         app_id: str | None = None,
         user_id: int | None = None,
         start: int | None = None,
+        end: int | None = None,
     ) -> Iterator[DownloadStream]:
         """打开下载流.
 
@@ -213,11 +221,23 @@ class TransferAPI(BaseAPI):
             url = self.get_dlink(path)
             params = {"access_token": self._auth.require_token()}
 
-        headers = {"Range": f"bytes={start}-"} if start else None
-        with self._transport.stream("GET", url, params=params, headers=headers) as response:
+        headers: dict[str, str] | None = None
+        if start is not None and end is not None:
+            headers = {"Range": f"bytes={start}-{end}"}
+        elif start:
+            headers = {"Range": f"bytes={start}-"}
+
+        stream_timeout = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+        with self._transport.stream(
+            "GET", url, params=params, headers=headers, timeout=stream_timeout
+        ) as response:
+            range_start, total_size = _range_info(
+                response.headers, start or 0, response.status_code
+            )
             yield DownloadStream(
                 status_code=response.status_code,
-                total_size=_total_size(response.headers, start or 0, response.status_code),
+                total_size=total_size,
                 content_type=response.headers.get("content-type", ""),
                 chunks=response.iter_bytes(chunk_size=1024 * 1024),
+                range_start=range_start,
             )

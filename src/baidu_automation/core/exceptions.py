@@ -61,10 +61,18 @@ class UploadError(BaiduAutomationError):
     exit_code = 5
 
 
+class UploadCancelledError(UploadError):
+    """上传任务被取消."""
+
+
 class DownloadError(BaiduAutomationError):
     """下载流程失败."""
 
     exit_code = 6
+
+
+class DownloadCancelledError(DownloadError):
+    """下载任务被取消."""
 
 
 class TaskError(BaiduAutomationError):

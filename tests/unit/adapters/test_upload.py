@@ -8,36 +8,72 @@ import pytest
 
 from baidu_automation.adapters.baidu.progress import UploadProgress
 from baidu_automation.adapters.baidu.upload import UploadAdapter, compute_block_md5
-from baidu_automation.core.exceptions import APIError, UploadError
+from baidu_automation.core.exceptions import (
+    APIError,
+    NetworkError,
+    UploadCancelledError,
+    UploadError,
+)
 
 
 class StubTransfer:
     """记录调用顺序的传输接口替身."""
 
     def __init__(
-        self, *, needed: list[int] | None = None, host: str = "https://pcs.example"
+        self,
+        *,
+        needed: list[int] | None = None,
+        host: str = "https://pcs.example",
+        hosts: list[str] | None = None,
+        return_type: int = 1,
     ) -> None:
         self.needed = needed
         self.host = host
+        self.hosts = hosts
+        self.return_type = return_type
         self.precreate_args: tuple | None = None
+        self.locate_called = False
         self.parts: list[tuple[int, bytes]] = []
+        self.part_hosts: list[str] = []
         self.create_args: tuple | None = None
         self.fail_with: APIError | None = None
+        self.fail_hosts: set[str] = set()
+        self.fail_part_once: int | None = None
+        self.create_fail_with: APIError | None = None
+        self.precreate_calls = 0
 
     def precreate(self, path, size, block_list, *, isdir=0, rtype=1):
         if self.fail_with is not None:
             raise self.fail_with
+        self.precreate_calls += 1
         self.precreate_args = (path, size, list(block_list), rtype)
-        return {"uploadid": "uid-1", "block_list": self.needed or []}
+        return {
+            "uploadid": "uid-1",
+            "return_type": self.return_type,
+            "block_list": self.needed or [],
+        }
 
     def locate_upload(self, path, uploadid):
+        self.locate_called = True
         return self.host
 
+    def locate_uploads(self, path, uploadid):
+        self.locate_called = True
+        return self.hosts if self.hosts is not None else [self.host]
+
     def upload_part(self, host, path, uploadid, partseq, data):
+        if host in self.fail_hosts:
+            raise NetworkError("node unreachable")
+        if self.fail_part_once == partseq:
+            self.fail_part_once = None
+            raise NetworkError("transient part error")
+        self.part_hosts.append(host)
         self.parts.append((partseq, data))
         return {"md5": hashlib.md5(data).hexdigest()}
 
     def create_file(self, path, size, block_list, uploadid, *, isdir=0, rtype=1):
+        if self.create_fail_with is not None:
+            raise self.create_fail_with
         self.create_args = (path, size, list(block_list), uploadid)
         return {"path": path, "size": size, "fs_id": 42, "md5": "cloud-md5"}
 
@@ -152,3 +188,132 @@ def test_capacity_error_is_translated(tmp_path):
 
     assert "容量不足" in str(excinfo.value)
     assert "-10" in str(excinfo.value)
+
+
+def test_rapid_upload_skips_part_uploads(tmp_path):
+    local = tmp_path / "rapid.bin"
+    local.write_bytes(b"0123456789")
+    stub = StubTransfer(needed=[], return_type=2)
+    events: list[UploadProgress] = []
+
+    result = make_adapter(stub).upload_file(
+        local, "/apps/demo/rapid.bin", chunk_size=4, progress=events.append
+    )
+
+    assert result.rapid_uploaded is True
+    assert not stub.locate_called
+    assert stub.parts == []
+    assert stub.create_args is not None
+    assert events and events[-1].percent == 100.0
+
+
+def test_host_failover_switches_to_backup_server(tmp_path):
+    local = tmp_path / "failover.bin"
+    local.write_bytes(b"0123456789")
+    stub = StubTransfer(hosts=["https://bad.example", "https://good.example"])
+    stub.fail_hosts.add("https://bad.example")
+
+    make_adapter(stub).upload_file(local, "/apps/demo/failover.bin", chunk_size=4)
+
+    assert len(stub.parts) == 3
+    assert stub.part_hosts == ["https://good.example"] * 3
+
+
+def test_upload_cancelled_stops_remaining_parts(tmp_path):
+    local = tmp_path / "cancel.bin"
+    local.write_bytes(b"0123456789")
+    stub = StubTransfer()
+    calls = 0
+
+    def is_cancelled() -> bool:
+        nonlocal calls
+        calls += 1
+        # precreate, locate_upload, part 0 ok; cancel before part 1
+        return calls >= 5
+
+    with pytest.raises(UploadCancelledError):
+        make_adapter(stub).upload_file(
+            local, "/apps/demo/cancel.bin", chunk_size=4, is_cancelled=is_cancelled
+        )
+
+    assert len(stub.parts) == 1
+
+
+def test_resume_skips_completed_parts_and_cleans_state(tmp_path):
+    local = tmp_path / "resume.bin"
+    local.write_bytes(b"0123456789")
+    state_dir = tmp_path / "state"
+    stub = StubTransfer()
+    stub.fail_part_once = 1
+    adapter = UploadAdapter(stub, state_dir=state_dir)  # type: ignore[arg-type]
+
+    with pytest.raises(NetworkError):
+        adapter.upload_file(local, "/apps/demo/resume.bin", chunk_size=4)
+
+    assert [seq for seq, _ in stub.parts] == [0]
+    assert len(list(state_dir.glob("*.json"))) == 1
+
+    stub.parts.clear()
+    result = adapter.upload_file(local, "/apps/demo/resume.bin", chunk_size=4)
+
+    assert stub.precreate_calls == 1
+    assert [seq for seq, _ in stub.parts] == [1, 2]
+    assert result.resumed_parts == 1
+    assert list(state_dir.glob("*.json")) == []
+
+
+def test_resume_invalidated_when_file_changes(tmp_path):
+    local = tmp_path / "changed.bin"
+    local.write_bytes(b"0123456789")
+    state_dir = tmp_path / "state"
+    stub = StubTransfer()
+    stub.fail_part_once = 1
+    adapter = UploadAdapter(stub, state_dir=state_dir)  # type: ignore[arg-type]
+
+    with pytest.raises(NetworkError):
+        adapter.upload_file(local, "/apps/demo/changed.bin", chunk_size=4)
+
+    local.write_bytes(b"0123456789AB")
+    stub.parts.clear()
+    result = adapter.upload_file(local, "/apps/demo/changed.bin", chunk_size=4)
+
+    assert stub.precreate_calls == 2
+    assert [seq for seq, _ in stub.parts] == [0, 1, 2]
+    assert result.resumed_parts == 0
+
+
+def test_stale_upload_state_cleaned_on_create_error(tmp_path):
+    local = tmp_path / "stale.bin"
+    local.write_bytes(b"0123456789")
+    state_dir = tmp_path / "state"
+    stub = StubTransfer()
+    stub.create_fail_with = APIError("分片不一致", errno=31190)
+    adapter = UploadAdapter(stub, state_dir=state_dir)  # type: ignore[arg-type]
+
+    with pytest.raises(UploadError):
+        adapter.upload_file(local, "/apps/demo/stale.bin", chunk_size=4)
+
+    assert list(state_dir.glob("*.json")) == []
+
+
+def test_concurrent_chunk_upload_completes_all_parts(tmp_path):
+    payload = b"AAAABBBBCCCCDDDD"
+    local = tmp_path / "concurrent.bin"
+    local.write_bytes(payload)
+    state_dir = tmp_path / "state"
+    stub = StubTransfer()
+    events: list[UploadProgress] = []
+    adapter = UploadAdapter(stub, state_dir=state_dir)  # type: ignore[arg-type]
+
+    result = adapter.upload_file(
+        local,
+        "/apps/demo/concurrent.bin",
+        chunk_size=4,
+        chunk_concurrency=3,
+        progress=events.append,
+    )
+
+    assert result.part_count == 4
+    assert sorted(stub.parts) == [(0, b"AAAA"), (1, b"BBBB"), (2, b"CCCC"), (3, b"DDDD")]
+    assert events[-1].percent == 100.0
+    assert list(state_dir.glob("*.json")) == []
