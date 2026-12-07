@@ -95,6 +95,8 @@ class CompressPipelineService:
         password: str | None = None,
         overwrite: bool = False,
         upload_overwrite: bool = False,
+        skip_existing: bool = False,
+        resume: bool = True,
         delete_source: bool = False,
         compress_progress: CompressProgressCallback | None = None,
         upload_progress: ProgressCallback | None = None,
@@ -134,12 +136,15 @@ class CompressPipelineService:
                     outcome.cancelled = True
                     break
                 try:
-                    uploaded = self._batch.upload_file(
-                        part,
-                        remote_dir,
-                        overwrite=upload_overwrite,
-                        progress=upload_progress,
-                    )
+                    upload_kwargs: dict[str, object] = {
+                        "overwrite": upload_overwrite,
+                        "progress": upload_progress,
+                    }
+                    if skip_existing:
+                        upload_kwargs["skip_existing"] = True
+                    if not resume:
+                        upload_kwargs["resume"] = False
+                    uploaded = self._batch.upload_file(part, remote_dir, **upload_kwargs)  # type: ignore[arg-type]
                 except BaiduAutomationError as exc:
                     item.error = str(exc)
                     break

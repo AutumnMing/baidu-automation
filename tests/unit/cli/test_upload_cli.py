@@ -16,17 +16,34 @@ runner = CliRunner()
 
 
 class FakeService:
-    def __init__(self, *, fail_on: set[str] | None = None) -> None:
+    def __init__(
+        self, *, fail_on: set[str] | None = None, skip_on: set[str] | None = None
+    ) -> None:
         self.calls: list[tuple] = []
         self.fail_on = fail_on or set()
+        self.skip_on = skip_on or set()
 
     def target_path(self, local, remote_dir=None, name=None):
         return f"{remote_dir or '/apps/demo'}/{name or Path(local).name}"
 
-    def upload_file(self, local, remote_dir=None, *, name=None, overwrite=False, progress=None):
-        self.calls.append((str(local), remote_dir, name, overwrite))
+    def upload_file(
+        self,
+        local,
+        remote_dir=None,
+        *,
+        name=None,
+        overwrite=False,
+        skip_existing=False,
+        progress=None,
+        is_cancelled=None,
+        resume=True,
+        chunk_concurrency=None,
+    ):
+        self.calls.append((str(local), remote_dir, name, overwrite, skip_existing, resume))
         if str(local) in self.fail_on:
             raise UploadError("网盘容量不足", detail="errno=-10")
+        if skip_existing and str(local) in self.skip_on:
+            return UploadResult(path=f"{remote_dir}/x", size=10, part_count=0, fs_id=7, skipped=True)
         return UploadResult(path=f"{remote_dir}/x", size=10, part_count=1, fs_id=7)
 
 
@@ -90,6 +107,41 @@ def test_upload_dir_reports_failures(monkeypatch, tmp_path):
     assert "失败 1" in result.output
     # 子目录应拼接到远端路径
     assert any(call[1] == "/apps/autobp/sub" or call[1] == "/apps/autobp" for call in service.calls)
+
+
+def test_upload_file_skip_existing_and_no_resume(monkeypatch, tmp_path):
+    local = tmp_path / "a.txt"
+    local.write_bytes(b"data")
+    service = FakeService(skip_on={str(local)})
+    _patch(monkeypatch, service, tmp_path)
+
+    result = runner.invoke(
+        app,
+        ["upload", "file", str(local), "--remote", "/apps/demo", "--skip-existing", "--no-resume"],
+    )
+
+    assert result.exit_code == 0
+    assert "已跳过" in result.output
+    assert service.calls[0][4] is True
+    assert service.calls[0][5] is False
+
+
+def test_upload_dir_reports_skipped(monkeypatch, tmp_path):
+    root = tmp_path / "src"
+    root.mkdir()
+    a = root / "a.txt"
+    b = root / "b.txt"
+    a.write_bytes(b"1")
+    b.write_bytes(b"2")
+
+    service = FakeService(skip_on={str(a)})
+    _patch(monkeypatch, service, tmp_path)
+    monkeypatch.setenv("BD_APP_NAME", "autobp")
+
+    result = runner.invoke(app, ["upload", "dir", str(root), "--skip-existing"])
+
+    assert result.exit_code == 0
+    assert "成功 1, 跳过 1, 失败 0" in result.output
 
 
 def test_upload_dir_requires_directory(monkeypatch, tmp_path):
