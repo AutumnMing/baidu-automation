@@ -7,25 +7,35 @@ CLI 与 SDK 共用这个入口:
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from baidu_automation.adapters.baidu.download import DownloadResult
 from baidu_automation.adapters.baidu.progress import (
+    DownloadProgress,
     DownloadProgressCallback,
     ProgressCallback,
+    UploadProgress,
 )
 from baidu_automation.adapters.baidu.upload import UploadResult
 from baidu_automation.core.config import Settings
-from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
+from baidu_automation.core.exceptions import (
+    BaiduAutomationError,
+    ConfigError,
+    DownloadCancelledError,
+    UploadCancelledError,
+)
 from baidu_automation.runtime import run_batch
 from baidu_automation.services.download_service import DownloadService
 from baidu_automation.services.file_service import FileService
 from baidu_automation.services.upload_service import UploadService
 from baidu_automation.tasks.manager import TaskManager
 from baidu_automation.tasks.models import Task
-from baidu_automation.tasks.states import TaskType
+from baidu_automation.tasks.states import TaskStatus, TaskType
 
 # 批量计划确定后的回调: (文件数, 并发数)
 PlanCallback = Callable[[int, int], None]
@@ -41,6 +51,7 @@ class BatchItemResult:
     error: str | None = None
     upload: UploadResult | None = None
     download: DownloadResult | None = None
+    skipped: bool = False
 
     @property
     def ok(self) -> bool:
@@ -64,6 +75,10 @@ class BatchResult:
     @property
     def succeeded(self) -> int:
         return self.total - len(self.failures)
+
+    @property
+    def skipped(self) -> int:
+        return sum(1 for item in self.items if item.ok and item.skipped)
 
 
 @dataclass
@@ -110,6 +125,8 @@ class BatchService:
         *,
         name: str | None = None,
         overwrite: bool = False,
+        skip_existing: bool = False,
+        resume: bool = True,
         progress: ProgressCallback | None = None,
     ) -> BatchItemResult:
         """上传单个文件并记录任务; 失败时抛异常."""
@@ -125,9 +142,17 @@ class BatchService:
             remote_dir,
             name=name,
             overwrite=overwrite,
+            skip_existing=skip_existing,
+            resume=resume,
             progress=progress,
         )
-        return BatchItemResult(source=str(path), target=target, task=task, upload=result)
+        return BatchItemResult(
+            source=str(path),
+            target=target,
+            task=task,
+            upload=result,
+            skipped=result.skipped,
+        )
 
     def run_upload_task(
         self,
@@ -137,27 +162,42 @@ class BatchService:
         *,
         name: str | None = None,
         overwrite: bool = False,
+        skip_existing: bool = False,
+        resume: bool = True,
         progress: ProgressCallback | None = None,
     ) -> UploadResult:
         """执行一个已创建的上传任务.
 
         HTTP 服务等调用方可以先返回任务 ID, 再在后台调用本方法;
-        失败时任务会被标为 FAILED, 并继续抛出异常.
+        失败时任务会被标为 FAILED, 取消时标为 CANCELLED, 并继续抛出异常.
         """
         upload = self._require_upload()
         self._tasks.start(task)
+        kwargs: dict[str, object] = {
+            "name": name,
+            "overwrite": overwrite,
+            "progress": self._track_upload_progress(task, progress),
+            "is_cancelled": partial(self._tasks.is_cancelled, task),
+        }
+        if skip_existing:
+            kwargs["skip_existing"] = True
+        if not resume:
+            kwargs["resume"] = False
         try:
             result = upload.upload_file(
                 Path(local_path).expanduser(),
                 remote_dir,
-                name=name,
-                overwrite=overwrite,
-                progress=progress,
+                **kwargs,  # type: ignore[arg-type]
             )
+        except UploadCancelledError:
+            if not task.is_terminal:
+                self._tasks.transition(task, TaskStatus.CANCELLED)
+            raise
         except BaiduAutomationError as exc:
             self._tasks.fail(task, str(exc))
             raise
-        self._tasks.complete(task)
+        task.size = result.size
+        self._tasks.complete(task, transferred=result.size)
         return result
 
     def upload_dir(
@@ -166,6 +206,8 @@ class BatchService:
         remote_dir: str | None = None,
         *,
         overwrite: bool = False,
+        skip_existing: bool = False,
+        resume: bool = True,
         concurrency: int | None = None,
         progress: ProgressCallback | None = None,
         on_plan: PlanCallback | None = None,
@@ -199,28 +241,52 @@ class BatchService:
         if on_plan is not None:
             on_plan(len(items), workers)
 
+        skipped_lock = threading.Lock()
+        skipped_ids: set[int] = set()
+
         def worker(item: _UploadItem) -> None:
             if self._tasks.is_cancelled(item.task):
                 return
             self._tasks.start(item.task)
             try:
-                upload.upload_file(
+                # 多文件并发时将单文件分片并发收窄为 1, 避免连接数叠加爆炸
+                per_file_chunks = 1 if workers > 1 else self._settings.max_concurrency
+                kwargs: dict[str, object] = {
+                    "name": PurePosixPath(item.target).name,
+                    "overwrite": overwrite,
+                    "progress": self._track_upload_progress(item.task, progress),
+                    "is_cancelled": partial(self._tasks.is_cancelled, item.task),
+                    "chunk_concurrency": per_file_chunks,
+                }
+                if skip_existing:
+                    kwargs["skip_existing"] = True
+                if not resume:
+                    kwargs["resume"] = False
+                result = upload.upload_file(
                     item.path,
                     str(PurePosixPath(item.target).parent),
-                    name=PurePosixPath(item.target).name,
-                    overwrite=overwrite,
-                    progress=progress,
+                    **kwargs,  # type: ignore[arg-type]
                 )
+            except UploadCancelledError:
+                if not item.task.is_terminal:
+                    self._tasks.transition(item.task, TaskStatus.CANCELLED)
+                raise
             except BaiduAutomationError as exc:
                 self._tasks.fail(item.task, str(exc))
                 raise
-            self._tasks.complete(item.task)
+            if result is not None and result.skipped and item.task.id is not None:
+                with skipped_lock:
+                    skipped_ids.add(item.task.id)
+            task_size = result.size if result is not None else item.task.size
+            item.task.size = task_size
+            self._tasks.complete(item.task, transferred=task_size)
 
         results = run_batch(items, worker, max_workers=workers)
         return self._collect(
             items,
             results,
             lambda item: (str(item.path), item.target, item.task),
+            skipped_ids=skipped_ids,
         )
 
     # --- 下载
@@ -252,6 +318,7 @@ class BatchService:
             target=str(result.local_path),
             task=task,
             download=result,
+            skipped=result.skipped,
         )
 
     def run_download_task(
@@ -264,7 +331,7 @@ class BatchService:
         resume: bool = True,
         progress: DownloadProgressCallback | None = None,
     ) -> DownloadResult:
-        """执行一个已创建的下载任务; 失败时任务会被标为 FAILED."""
+        """执行一个已创建的下载任务; 失败时任务会被标为 FAILED, 取消时标为 CANCELLED."""
         download = self._require_download()
         self._tasks.start(task)
         try:
@@ -273,8 +340,13 @@ class BatchService:
                 local_dir,
                 name=name,
                 resume=resume,
-                progress=progress,
+                progress=self._track_download_progress(task, progress),
+                is_cancelled=lambda: self._tasks.is_cancelled(task),
             )
+        except DownloadCancelledError:
+            if not task.is_terminal:
+                self._tasks.transition(task, TaskStatus.CANCELLED)
+            raise
         except BaiduAutomationError as exc:
             self._tasks.fail(task, str(exc))
             raise
@@ -322,21 +394,32 @@ class BatchService:
         if on_plan is not None:
             on_plan(len(items), workers)
 
+        skipped_lock = threading.Lock()
+        skipped_ids: set[int] = set()
+
         def worker(item: _DownloadItem) -> None:
             if self._tasks.is_cancelled(item.task):
                 return
             self._tasks.start(item.task)
             try:
-                download.download_file(
+                result = download.download_file(
                     item.remote,
                     item.target.parent,
                     name=item.target.name,
                     resume=resume,
-                    progress=progress,
+                    progress=self._track_download_progress(item.task, progress),
+                    is_cancelled=partial(self._tasks.is_cancelled, item.task),
                 )
+            except DownloadCancelledError:
+                if not item.task.is_terminal:
+                    self._tasks.transition(item.task, TaskStatus.CANCELLED)
+                raise
             except BaiduAutomationError as exc:
                 self._tasks.fail(item.task, str(exc))
                 raise
+            if result is not None and result.skipped and item.task.id is not None:
+                with skipped_lock:
+                    skipped_ids.add(item.task.id)
             self._tasks.complete(item.task, transferred=item.task.size)
 
         results = run_batch(items, worker, max_workers=workers)
@@ -344,15 +427,90 @@ class BatchService:
             items,
             results,
             lambda item: (item.remote, str(item.target), item.task),
+            skipped_ids=skipped_ids,
         )
 
     # --- 内部
+
+    def _track_upload_progress(
+        self,
+        task: Task,
+        user_progress: ProgressCallback | None,
+        *,
+        min_bytes: int = 2 * 1024 * 1024,
+        min_interval: float = 1.5,
+    ) -> ProgressCallback:
+        """节流落库上传进度, 同时透传给调用方回调."""
+        lock = threading.Lock()
+        last_bytes = task.transferred
+        last_at = time.monotonic()
+
+        def on_progress(event: UploadProgress) -> None:
+            nonlocal last_bytes, last_at
+            now = time.monotonic()
+            should_flush = False
+            with lock:
+                if (
+                    event.uploaded_bytes - last_bytes >= min_bytes
+                    or now - last_at >= min_interval
+                    or (event.total_bytes and event.uploaded_bytes >= event.total_bytes)
+                ):
+                    last_bytes = event.uploaded_bytes
+                    last_at = now
+                    should_flush = True
+            if should_flush:
+                if event.total_bytes and task.size == 0:
+                    task.size = event.total_bytes
+                task.transferred = event.uploaded_bytes
+                self._tasks.update(task)
+            if user_progress is not None:
+                user_progress(event)
+
+        return on_progress
+
+    def _track_download_progress(
+        self,
+        task: Task,
+        user_progress: DownloadProgressCallback | None,
+        *,
+        min_bytes: int = 2 * 1024 * 1024,
+        min_interval: float = 1.5,
+    ) -> DownloadProgressCallback:
+        """节流落库下载进度, 同时透传给调用方回调."""
+        lock = threading.Lock()
+        last_bytes = task.transferred
+        last_at = time.monotonic()
+
+        def on_progress(event: DownloadProgress) -> None:
+            nonlocal last_bytes, last_at
+            now = time.monotonic()
+            should_flush = False
+            with lock:
+                if (
+                    event.downloaded_bytes - last_bytes >= min_bytes
+                    or now - last_at >= min_interval
+                    or (event.total_bytes and event.downloaded_bytes >= event.total_bytes)
+                ):
+                    last_bytes = event.downloaded_bytes
+                    last_at = now
+                    should_flush = True
+            if should_flush:
+                if event.total_bytes and task.size == 0:
+                    task.size = event.total_bytes
+                task.transferred = event.downloaded_bytes
+                self._tasks.update(task)
+            if user_progress is not None:
+                user_progress(event)
+
+        return on_progress
 
     def _collect[T](
         self,
         items: list[T],
         results: list[tuple[T, Exception | None]],
         describe: Callable[[T], tuple[str, str, Task]],
+        *,
+        skipped_ids: set[int] | None = None,
     ) -> BatchResult:
         """按输入顺序汇总并发结果."""
         described = {id(item): describe(item) for item in items}
@@ -362,13 +520,15 @@ class BatchService:
         outcomes: list[BatchItemResult] = []
         for item in items:
             source, target, task = described[id(item)]
-            exc = by_task.get(int(task.id or 0))
+            task_id = int(task.id or 0)
+            exc = by_task.get(task_id)
             outcomes.append(
                 BatchItemResult(
                     source=source,
                     target=target,
                     task=task,
                     error=None if exc is None else str(exc),
+                    skipped=bool(skipped_ids and task_id in skipped_ids),
                 )
             )
         return BatchResult(outcomes)

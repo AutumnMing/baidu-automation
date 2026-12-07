@@ -11,26 +11,51 @@ from baidu_automation.adapters.baidu.download import DownloadResult
 from baidu_automation.adapters.baidu.models import FileEntry
 from baidu_automation.adapters.baidu.upload import UploadResult
 from baidu_automation.core.config import Settings
-from baidu_automation.core.exceptions import ConfigError, UploadError
+from baidu_automation.core.exceptions import ConfigError, UploadCancelledError, UploadError
 from baidu_automation.services.batch_service import BatchService
 from baidu_automation.storage.task_store import TaskStore
 from baidu_automation.tasks.manager import TaskManager
-from baidu_automation.tasks.states import TaskStatus
+from baidu_automation.tasks.states import TaskStatus, TaskType
 
 
 class FakeUpload:
-    def __init__(self, *, fail_on: set[str] | None = None) -> None:
+    def __init__(
+        self, *, fail_on: set[str] | None = None, skip_on: set[str] | None = None
+    ) -> None:
         self.calls: list[tuple] = []
         self.fail_on = fail_on or set()
+        self.skip_on = skip_on or set()
 
     def target_path(self, local, remote_dir=None, name=None):
         return f"{remote_dir or '/apps/demo'}/{name or Path(local).name}"
 
-    def upload_file(self, local, remote_dir=None, *, name=None, overwrite=False, progress=None):
+    def upload_file(
+        self,
+        local,
+        remote_dir=None,
+        *,
+        name=None,
+        overwrite=False,
+        skip_existing=False,
+        progress=None,
+        is_cancelled=None,
+        resume=True,
+        chunk_concurrency=None,
+    ):
         self.calls.append((str(local), remote_dir, name, overwrite))
+        if is_cancelled is not None and is_cancelled():
+            raise UploadCancelledError("上传任务已取消")
         if str(local) in self.fail_on:
             raise UploadError("上传失败")
         filename = name or Path(local).name
+        if skip_existing and str(local) in self.skip_on:
+            return UploadResult(
+                path=f"{remote_dir or '/apps/demo'}/{filename}",
+                size=10,
+                part_count=0,
+                fs_id=1,
+                skipped=True,
+            )
         return UploadResult(
             path=f"{remote_dir or '/apps/demo'}/{filename}",
             size=10,
@@ -46,7 +71,9 @@ class FakeDownload:
     def local_path(self, remote, local_dir=None, name=None):
         return Path(local_dir or ".") / (name or PurePosixPath(remote).name)
 
-    def download_file(self, remote, local=None, *, name=None, resume=True, progress=None):
+    def download_file(
+        self, remote, local=None, *, name=None, resume=True, progress=None, is_cancelled=None
+    ):
         self.calls.append((remote, local, name, resume))
         target = Path(local or ".") / (name or PurePosixPath(remote).name)
         return DownloadResult(path=remote, local_path=target, size=100)
@@ -98,6 +125,38 @@ def test_upload_file_failure_marks_task_and_raises(tmp_path):
         service.upload_file(local)
 
     assert manager.list_tasks()[0].status == TaskStatus.FAILED
+
+
+def test_run_upload_task_cancelled_marks_task_cancelled(tmp_path):
+    local = tmp_path / "a.txt"
+    local.write_bytes(b"data")
+    service, manager = _service(tmp_path)
+    task = manager.create(TaskType.UPLOAD, str(local), "/apps/demo/a.txt", size=4)
+    assert task.id is not None
+    manager.cancel_event(task.id).set()
+
+    with pytest.raises(UploadCancelledError):
+        service.run_upload_task(task, local)
+
+    assert manager.get(task.id).status == TaskStatus.CANCELLED
+
+
+def test_upload_dir_counts_skipped_files(tmp_path):
+    root = tmp_path / "src"
+    root.mkdir()
+    a = root / "a.txt"
+    b = root / "b.txt"
+    a.write_bytes(b"1")
+    b.write_bytes(b"2")
+
+    service, _ = _service(tmp_path, upload=FakeUpload(skip_on={str(a)}))
+
+    outcome = service.upload_dir(root, skip_existing=True)
+
+    assert outcome.total == 2
+    assert outcome.succeeded == 2
+    assert outcome.skipped == 1
+    assert outcome.failures == []
 
 
 def test_upload_dir_keeps_structure_and_collects_failure(tmp_path):
@@ -208,3 +267,41 @@ def test_missing_download_service_raises(tmp_path):
 
     with pytest.raises(ConfigError):
         service.download_file("/apps/demo/a.bin", tmp_path)
+
+
+def test_run_download_task_marks_cancelled_on_cancel_error(tmp_path):
+    from baidu_automation.core.exceptions import DownloadCancelledError
+
+    class CancellingDownloadService(FakeDownload):
+        def download_file(
+            self, remote, local=None, *, name=None, resume=True, progress=None, is_cancelled=None
+        ):
+            raise DownloadCancelledError("下载已取消")
+
+    service, manager = _service(tmp_path, download=CancellingDownloadService())
+    task = manager.create(TaskType.DOWNLOAD, "/apps/demo/a.bin", str(tmp_path / "a.bin"))
+
+    with pytest.raises(DownloadCancelledError):
+        service.run_download_task(task, "/apps/demo/a.bin", tmp_path)
+
+    saved = manager.get(int(task.id or 0))
+    assert saved.status == TaskStatus.CANCELLED
+
+
+def test_track_download_progress_persists_transferred_bytes(tmp_path):
+    from baidu_automation.adapters.baidu.progress import DownloadProgress
+
+    service, manager = _service(tmp_path)
+    task = manager.create(TaskType.DOWNLOAD, "/apps/demo/a.bin", str(tmp_path / "a.bin"))
+    manager.start(task)
+    seen: list[int] = []
+
+    cb = service._track_download_progress(
+        task, lambda ev: seen.append(ev.downloaded_bytes), min_bytes=5, min_interval=60.0
+    )
+    cb(DownloadProgress("a.bin", 3, 10))
+    assert manager.get(int(task.id or 0)).transferred == 0
+    cb(DownloadProgress("a.bin", 6, 10))
+    assert manager.get(int(task.id or 0)).transferred == 6
+    assert manager.get(int(task.id or 0)).size == 10
+    assert seen == [3, 6]

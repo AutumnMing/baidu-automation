@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Callable
 from pathlib import Path
 
 from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.adapters.baidu.progress import ProgressCallback
 from baidu_automation.adapters.baidu.upload import DEFAULT_CHUNK_SIZE, UploadResult
-from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
+from baidu_automation.core.exceptions import APIError, BaiduAutomationError, ConfigError
 
 # 官方限制: 分片大小随授权用户身份变化, 分片总数不得超过 1024
 CHUNK_SIZE_BY_VIP = {
@@ -43,7 +45,11 @@ class UploadService:
         *,
         name: str | None = None,
         overwrite: bool = False,
+        skip_existing: bool = False,
         progress: ProgressCallback | None = None,
+        is_cancelled: Callable[[], bool] | None = None,
+        resume: bool = True,
+        chunk_concurrency: int | None = None,
     ) -> UploadResult:
         """上传本地文件到远端目录."""
         path = Path(local_path).expanduser()
@@ -54,13 +60,60 @@ class UploadService:
 
         remote_path = self.target_path(path, remote_dir, name)
 
-        return self._client.upload.upload_file(
-            path,
-            remote_path,
-            chunk_size=self.chunk_size,
-            rtype=3 if overwrite else 1,
-            progress=progress,
+        if skip_existing and not overwrite:
+            skipped = self._check_skip_existing(path, remote_path)
+            if skipped is not None:
+                return skipped
+
+        kwargs: dict[str, object] = {
+            "chunk_size": self.chunk_size,
+            "rtype": 3 if overwrite else 1,
+            "progress": progress,
+        }
+        if is_cancelled is not None:
+            kwargs["is_cancelled"] = is_cancelled
+        if not resume:
+            kwargs["resume"] = False
+        concurrency = (
+            chunk_concurrency
+            if chunk_concurrency is not None
+            else self._client.settings.max_concurrency
         )
+        if concurrency > 1:
+            kwargs["chunk_concurrency"] = concurrency
+        return self._client.upload.upload_file(path, remote_path, **kwargs)  # type: ignore[arg-type]
+
+    def _check_skip_existing(self, local_path: Path, remote_path: str) -> UploadResult | None:
+        files_api = getattr(self._client, "files", None)
+        if files_api is None:
+            return None
+        try:
+            entry = files_api.meta(remote_path)
+        except APIError:
+            return None
+        if entry.isdir:
+            return None
+        local_size = local_path.stat().st_size
+        if entry.size != local_size:
+            return None
+        if entry.md5 and entry.md5.lower() != self._file_md5(local_path):
+            return None
+        return UploadResult(
+            path=entry.path or remote_path,
+            size=entry.size,
+            fs_id=entry.fs_id,
+            md5=entry.md5,
+            part_count=0,
+            skipped=True,
+        )
+
+    @staticmethod
+    def _file_md5(path: Path, chunk_size: int = 1024 * 1024) -> str:
+        digest = hashlib.md5()
+        with path.open("rb") as handle:
+            while chunk := handle.read(chunk_size):
+                digest.update(chunk)
+        return digest.hexdigest()
 
     def target_path(
         self,
