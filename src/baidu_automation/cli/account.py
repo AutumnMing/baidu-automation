@@ -7,6 +7,7 @@ import typer
 from baidu_automation.cli.deps import bind_json, current_settings, emit_json
 from baidu_automation.core.config import Settings, normalize_account
 from baidu_automation.core.exceptions import ConfigError, StorageError
+from baidu_automation.storage.credential_store import AppCredentials, CredentialStore
 from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.token_store import TokenStore
 
@@ -44,14 +45,17 @@ def list_accounts(
 
     rows = []
     for meta in store.list():
+        acc_settings = settings.with_account(meta.alias)
+        app_name = acc_settings.app_name or meta.app_name
         rows.append(
             {
                 "alias": meta.alias,
                 "uk": meta.uk,
                 "baidu_name": meta.baidu_name,
-                "app_name": meta.app_name,
+                "app_name": app_name,
+                "credential_source": acc_settings.credential_source,
                 "active": meta.alias == active,
-                "token": _token_state(settings.with_account(meta.alias)),
+                "token": _token_state(acc_settings),
                 "profile_dir": str(store.profile_dir(meta.alias)),
             }
         )
@@ -60,12 +64,15 @@ def list_accounts(
         emit_json(rows)
         return
     if not rows:
-        typer.echo("还没有账户, 请执行 bd auth login -a <别名>")
+        typer.echo("还没有账户, 请执行 bd -a <别名> auth login")
         return
     for row in rows:
         mark = "*" if row["active"] else " "
         name = row["baidu_name"] or "(未绑定)"
-        typer.echo(f"{mark} {row['alias']:<12} uk={row['uk']:<12} {name}  {row['token']}")
+        app_label = f"{row['app_name'] or '-'}({row['credential_source']})"
+        typer.echo(
+            f"{mark} {row['alias']:<12} uk={row['uk']:<12} {name}  app={app_label}  {row['token']}"
+        )
 
 
 @account_app.command("current")
@@ -86,7 +93,7 @@ def use(
     store = ProfileStore(settings.user_config_dir)
     alias = normalize_account(alias)
     if not store.is_account(alias):
-        raise ConfigError("账户不存在", detail=f"{alias}; 请先 bd auth login -a {alias}")
+        raise ConfigError("账户不存在", detail=f"{alias}; 请先 bd -a {alias} auth login")
     store.set_active(alias)
     typer.echo(f"默认账户已切换为 {alias}")
 
@@ -124,3 +131,87 @@ def remove(
         raise typer.Exit(code=1)
     store.remove(alias, purge=purge)
     typer.echo(f"已删除账户: {alias}")
+
+
+@account_app.command("set-app")
+def set_app(
+    ctx: typer.Context,
+    alias: str = typer.Argument(..., help="账户别名"),
+    app_key: str = typer.Option(..., "--app-key", help="开放平台 AppKey"),
+    app_secret: str | None = typer.Option(
+        None, "--app-secret", help="开放平台 SecretKey(缺省时交互式隐式输入)"
+    ),
+    app_name: str | None = typer.Option(
+        None, "--app-name", help="应用名称(对应网盘 /apps/<app_name>)"
+    ),
+    app_id: str | None = typer.Option(None, "--app-id", help="开放平台 AppID"),
+) -> None:
+    """为指定账户配置专属的开放平台应用凭据."""
+    settings = current_settings(ctx)
+    alias = normalize_account(alias)
+    clean_key = app_key.strip()
+    if not clean_key:
+        raise ConfigError("AppKey 不能为空")
+
+    raw_secret = (
+        app_secret
+        if app_secret is not None
+        else typer.prompt("AppSecret", hide_input=True)
+    )
+    clean_secret = raw_secret.strip()
+    if not clean_secret:
+        raise ConfigError("AppSecret 不能为空")
+
+    store = ProfileStore(settings.user_config_dir)
+    profile_dir = store.profile_dir(alias)
+    cred_store = CredentialStore.for_profile(profile_dir)
+    existing = cred_store.load()
+    prev_settings = settings.with_account(alias)
+    old_key = (
+        existing.app_key
+        if existing is not None
+        else (prev_settings.app_key.get_secret_value() if prev_settings.app_key else None)
+    )
+
+    cred_store.save(
+        AppCredentials(
+            app_key=clean_key,
+            app_secret=clean_secret,
+            app_id=app_id.strip() if app_id else None,
+            app_name=app_name.strip() if app_name else None,
+        )
+    )
+    meta = store.load(alias)
+    if meta is not None and app_name and app_name.strip():
+        store.save(meta.model_copy(update={"app_name": app_name.strip()}))
+
+    token_store = TokenStore(profile_dir / "token.dat")
+    if token_store.exists() and old_key != clean_key:
+        token_store.clear()
+        typer.echo(f"检测到 AppKey 变更, 已清除 {alias} 的旧令牌, 请执行 bd -a {alias} auth login 重新登录")
+
+    typer.echo(f"已保存账户 {alias} 的应用凭据 (app_name={app_name or '(未指定)'})")
+
+
+@account_app.command("clear-app")
+def clear_app(
+    ctx: typer.Context,
+    alias: str = typer.Argument(..., help="账户别名"),
+) -> None:
+    """清除指定账户的专属应用凭据, 恢复使用全局配置."""
+    settings = current_settings(ctx)
+    alias = normalize_account(alias)
+    store = ProfileStore(settings.user_config_dir)
+    profile_dir = store.profile_dir(alias)
+    cred_store = CredentialStore.for_profile(profile_dir)
+    if not cred_store.exists():
+        typer.echo(f"账户 {alias} 未配置专属应用凭据")
+        return
+
+    cred_store.clear()
+    token_store = TokenStore(profile_dir / "token.dat")
+    if token_store.exists():
+        token_store.clear()
+        typer.echo(f"已清除账户 {alias} 的专属应用凭据及旧令牌, 将回落全局配置; 如需使用请重新登录")
+        return
+    typer.echo(f"已清除账户 {alias} 的专属应用凭据, 将回落全局配置")

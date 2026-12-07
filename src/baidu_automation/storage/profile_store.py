@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import json
 import shutil
 import tomllib
@@ -21,9 +22,11 @@ logger = get_logger()
 TOKEN_FILE = "token.dat"
 PROFILE_FILE = "profile.toml"
 TASK_DB_FILE = "tasks.db"
+CREDENTIALS_FILE = "credentials.dat"
+CONFIG_FILE = "config.toml"
 
 # 判定目录是否为账户: 至少存在其中一种文件; 只有日志目录不算账户
-ACCOUNT_FILES = (TOKEN_FILE, PROFILE_FILE, TASK_DB_FILE)
+ACCOUNT_FILES = (TOKEN_FILE, PROFILE_FILE, TASK_DB_FILE, CREDENTIALS_FILE, CONFIG_FILE)
 
 
 def _now() -> str:
@@ -143,6 +146,13 @@ class ProfileStore:
                     detail=f"{alias} 已绑定 uk={current.uk}; 如需改绑请加 --force",
                 )
             meta = current
+        if uk > 0 and not force:
+            conflicts = [other.alias for other in self.find_by_uk(uk) if other.alias != alias]
+            if conflicts:
+                raise ConfigError(
+                    "该百度账号已绑定到其他账户档",
+                    detail=f"uk={uk} 已绑定到 {', '.join(conflicts)}; 如需重复绑定请加 --force",
+                )
         updates = {
             "uk": uk or meta.uk,
             "baidu_name": baidu_name or meta.baidu_name,
@@ -174,6 +184,12 @@ class ProfileStore:
             metas.append(self.load(alias) or ProfileMeta(alias=alias))
         return metas
 
+    def find_by_uk(self, uk: int) -> builtins.list[ProfileMeta]:
+        """查找已绑定指定百度 uk 的账户档."""
+        if uk <= 0:
+            return []
+        return [meta for meta in self.list() if meta.uk == uk]
+
     def rename(self, old: str, new: str) -> ProfileMeta:
         old = normalize_account(old)
         new = normalize_account(new)
@@ -197,7 +213,7 @@ class ProfileStore:
         return meta
 
     def remove(self, alias: str, *, purge: bool = False) -> None:
-        """注销账户; 默认保留任务库与日志, purge 时删除整个目录."""
+        """注销账户; 默认保留任务库、应用凭据与配置覆盖, purge 时删除整个目录."""
         alias = normalize_account(alias)
         directory = self.profile_dir(alias)
         if not directory.is_dir():

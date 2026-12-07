@@ -29,6 +29,7 @@ TOKEN = TokenData(
 
 class FakeAuthService:
     def __init__(self, settings, **kwargs) -> None:
+        self.settings = settings
         self.store = SimpleNamespace(path="C:/tmp/token.dat")
         self.last_code: str | None = None
 
@@ -39,6 +40,18 @@ class FakeAuthService:
 
     def login_code(self, code, *, redirect_uri="oob"):
         self.last_code = code
+        return TOKEN
+
+    def bind_identity(self, *, uk, baidu_name="", force=False, clear_on_conflict=False):
+        return ProfileStore(self.settings.user_config_dir).bind(
+            self.settings.profile_name,
+            uk=uk,
+            baidu_name=baidu_name,
+            app_name=self.settings.app_name or "",
+            force=force,
+        )
+
+    def refresh(self):
         return TOKEN
 
     def close(self) -> None:
@@ -242,3 +255,52 @@ def test_status_remote_reports_partially_restricted(monkeypatch, tmp_path):
     assert "列表 全盘" in result.output
     assert "受限接口 仅应用目录" in result.output
     assert "下载/元信息" in result.output
+
+
+def test_login_accepts_subcommand_account_option(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    _patch(monkeypatch)
+
+    result = runner.invoke(app, ["auth", "login", "-a", "work", "--code"], input="c0de\n")
+
+    assert result.exit_code == 0
+    meta = ProfileStore(tmp_path).load("work")
+    assert meta is not None
+    assert meta.uk == 892640217
+
+
+def test_status_remote_backfills_unbound_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("BD_APP_KEY", "ak")
+    monkeypatch.setenv("BD_APP_SECRET", "sk")
+    from baidu_automation.storage.token_store import TokenStore
+
+    TokenStore(tmp_path / "profiles" / "work" / "token.dat").save(
+        TokenData(
+            access_token="a", refresh_token="r", scope="basic netdisk", expires_at=1_900_000_000
+        )
+    )
+    monkeypatch.setattr("baidu_automation.cli.auth.build_client", lambda settings: FakeClient())
+    monkeypatch.setattr("baidu_automation.cli.auth.UserService", FakeUserService)
+    FakeFileService.list_scope = PathScope.FULL
+    FakeFileService.restricted_scope = PathScope.FULL
+    monkeypatch.setattr("baidu_automation.cli.auth.FileService", FakeFileService)
+
+    result = runner.invoke(app, ["auth", "status", "-a", "work", "--remote"])
+
+    assert result.exit_code == 0
+    meta = ProfileStore(tmp_path).load("work")
+    assert meta is not None
+    assert meta.uk == 892640217
+    assert meta.baidu_name == "测测"
+
+
+def test_auth_refresh_command(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    _patch(monkeypatch)
+
+    result = runner.invoke(app, ["auth", "refresh", "-a", "work"])
+
+    assert result.exit_code == 0
+    assert "令牌已刷新" in result.output
+    assert "work" in result.output

@@ -8,13 +8,13 @@ from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.adapters.baidu.models import DeviceCodeResponse, UserInfo
 from baidu_automation.cli.deps import build_client, current_settings
 from baidu_automation.core.config import Settings
-from baidu_automation.core.constants import DEFAULT_SCOPE, OAUTH_BASE
+from baidu_automation.core.constants import DEFAULT_ACCOUNT, DEFAULT_SCOPE, OAUTH_BASE
 from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 from baidu_automation.services.auth_service import REFRESH_AHEAD_SECONDS, AuthService
 from baidu_automation.services.file_service import FileService, PathScope, ScopeProbe
 from baidu_automation.services.user_service import UserService
 from baidu_automation.storage.profile_store import ProfileStore
-from baidu_automation.storage.token_store import TokenData, TokenStore
+from baidu_automation.storage.token_store import TokenData
 
 auth_app = typer.Typer(help="登录、状态查询与退出登录", no_args_is_help=True)
 
@@ -60,36 +60,29 @@ def _report_account(settings: Settings, token: TokenData) -> UserInfo | None:
     return user
 
 
-def _bind_account(settings: Settings, user: UserInfo, *, force: bool) -> None:
-    """把账户档与百度账号绑定; 冲突时丢弃刚写入的令牌."""
-    try:
-        ProfileStore(settings.user_config_dir).bind(
-            settings.profile_name,
-            uk=user.uk,
-            baidu_name=user.baidu_name,
-            app_name=settings.app_name or "",
-            force=force,
-        )
-    except ConfigError:
-        # 令牌已经覆盖原文件, 冲突时清掉, 避免后续命令误用错误账号
-        TokenStore.default(settings).clear()
-        raise
+def _resolve_settings(ctx: typer.Context, account: str | None) -> Settings:
+    """优先取子命令传入的 --account, 否则沿用根回调上下文."""
+    settings = current_settings(ctx)
+    return settings.with_account(account) if account else settings
 
 
 @auth_app.command("login")
 def login(
     ctx: typer.Context,
+    account: str | None = typer.Option(None, "--account", "-a", help="账户别名"),
     use_code: bool = typer.Option(
         False, "--code", help="授权码模式(强制输入账号密码, 便于指定账号)"
     ),
-    force: bool = typer.Option(False, "--force", help="账户档已绑定其他百度账号时强制改绑"),
+    force: bool = typer.Option(False, "--force", help="账户档已绑定其他百度账号或重复绑定时强制覆盖"),
 ) -> None:
     """登录百度账号并保存令牌.
 
     多账号场景建议使用 --code: 授权页会强制输入账号密码, 不使用浏览器已有登录态。
     """
-    settings = current_settings(ctx)
+    settings = _resolve_settings(ctx, account)
     typer.echo(f"账户: {settings.profile_name}")
+    if settings.profile_name != DEFAULT_ACCOUNT and not use_code:
+        typer.echo("提示: 多账户场景建议加 --code, 避免沿用浏览器当前登录账号导致串号")
     service = AuthService(settings)
     try:
         if use_code:
@@ -101,12 +94,17 @@ def login(
             token = service.login_code(code)
         else:
             token = service.login_device(_show_device_code)
+
+        user = _report_account(settings, token)
+        if user is not None:
+            service.bind_identity(
+                uk=user.uk,
+                baidu_name=user.baidu_name,
+                force=force,
+                clear_on_conflict=True,
+            )
     finally:
         service.close()
-
-    user = _report_account(settings, token)
-    if user is not None:
-        _bind_account(settings, user, force=force)
     typer.echo(f"scope={token.scope}")
     typer.echo(f"令牌已保存到 {service.store.path}")
 
@@ -131,12 +129,13 @@ def _scope_text(settings: Settings, probe: ScopeProbe) -> str:
 @auth_app.command("status")
 def status(
     ctx: typer.Context,
+    account: str | None = typer.Option(None, "--account", "-a", help="账户别名"),
     remote: bool = typer.Option(
         False, "--remote", help="联网查询当前登录的账号名与应用可访问的目录范围"
     ),
 ) -> None:
     """查看本地认证状态(默认不发起网络请求)."""
-    settings = current_settings(ctx)
+    settings = _resolve_settings(ctx, account)
     service = AuthService(settings)
     try:
         state = service.status()
@@ -171,6 +170,15 @@ def status(
                 probe = ScopeProbe(PathScope.UNKNOWN, PathScope.UNKNOWN)
         typer.echo(f"  当前账号  : {user.baidu_name}(uk={user.uk})")
         typer.echo(f"  目录范围  : {_scope_text(settings, probe)}")
+        meta = ProfileStore(settings.user_config_dir).load(settings.profile_name)
+        if meta is None or not meta.is_bound:
+            bind_service = AuthService(settings)
+            try:
+                bind_service.bind_identity(uk=user.uk, baidu_name=user.baidu_name)
+            except ConfigError as exc:
+                typer.echo(f"  注意      : 身份回填失败 - {exc.message} ({exc.detail})")
+            finally:
+                bind_service.close()
         if probe.list_scope is PathScope.APP_ONLY and settings.allow_arbitrary_path:
             typer.echo(
                 "  建议      : 设置 BD_ALLOW_ARBITRARY_PATH=false, 让 CLI 在本地拦截越界路径"
@@ -179,10 +187,29 @@ def status(
             typer.echo("  说明      : 可浏览全盘, 但下载/元信息等受限接口仅应用目录")
 
 
+@auth_app.command("refresh")
+def refresh(
+    ctx: typer.Context,
+    account: str | None = typer.Option(None, "--account", "-a", help="账户别名"),
+) -> None:
+    """手动刷新访问令牌."""
+    settings = _resolve_settings(ctx, account)
+    service = AuthService(settings)
+    try:
+        token = service.refresh()
+    finally:
+        service.close()
+    days = token.expires_in_seconds() // 86400
+    typer.echo(f"令牌已刷新 (账户: {settings.profile_name}, 剩余有效期: {days} 天)")
+
+
 @auth_app.command("logout")
-def logout(ctx: typer.Context) -> None:
+def logout(
+    ctx: typer.Context,
+    account: str | None = typer.Option(None, "--account", "-a", help="账户别名"),
+) -> None:
     """删除本地令牌."""
-    settings = current_settings(ctx)
+    settings = _resolve_settings(ctx, account)
     service = AuthService(settings)
     try:
         service.logout()

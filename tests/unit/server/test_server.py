@@ -211,7 +211,67 @@ def test_auth_status_with_token(tmp_path):
     response = TestClient(app).get("/auth/status", headers=AUTH)
 
     assert response.status_code == 200
-    assert response.json()["logged_in"] is False
+    payload = response.json()
+    assert payload["account"] == "default"
+    assert payload["logged_in"] is False
+
+
+def test_auth_status_respects_account_header(tmp_path):
+    import time
+
+    from baidu_automation.storage.token_store import TokenData, TokenStore
+
+    app, settings = _app(tmp_path)
+    TokenStore.default(settings.with_account("work")).save(
+        TokenData(access_token="a", refresh_token="r", expires_at=int(time.time()) + 3600)
+    )
+
+    client = TestClient(app)
+    default_resp = client.get("/auth/status", headers=AUTH)
+    work_resp = client.get("/auth/status", headers={**AUTH, "X-BD-Account": "work"})
+
+    assert default_resp.status_code == 200
+    assert default_resp.json()["account"] == "default"
+    assert default_resp.json()["logged_in"] is False
+
+    assert work_resp.status_code == 200
+    assert work_resp.json()["account"] == "work"
+    assert work_resp.json()["logged_in"] is True
+
+
+def test_accounts_endpoint_lists_profiles(tmp_path):
+    import time
+
+    from baidu_automation.storage.credential_store import AppCredentials, CredentialStore
+    from baidu_automation.storage.profile_store import ProfileStore
+    from baidu_automation.storage.token_store import TokenData, TokenStore
+
+    app, settings = _app(tmp_path)
+    store = ProfileStore(tmp_path)
+    store.bind("work", uk=1001, baidu_name="工作号")
+    store.bind("personal", uk=1002, baidu_name="个人号")
+    store.set_active("work")
+    TokenStore.default(settings.with_account("work")).save(
+        TokenData(access_token="a", refresh_token="r", expires_at=int(time.time()) + 7200)
+    )
+    CredentialStore.for_profile(store.profile_dir("work")).save(
+        AppCredentials(app_key="ak1", app_secret="sk1", app_name="work_app", app_id="id1")
+    )
+
+    response = TestClient(app).get("/accounts", headers=AUTH)
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row["alias"] for row in rows] == ["personal", "work"]
+    work = next(row for row in rows if row["alias"] == "work")
+    personal = next(row for row in rows if row["alias"] == "personal")
+    assert work["active"] is True
+    assert work["logged_in"] is True
+    assert work["app_name"] == "work_app"
+    assert work["credential_source"] == "profile"
+    assert personal["active"] is False
+    assert personal["logged_in"] is False
+    assert personal["credential_source"] == "none"
 
 
 def test_file_query_and_management_endpoints(tmp_path):

@@ -14,6 +14,7 @@ from baidu_automation.core.config import (
     resolve_account,
 )
 from baidu_automation.core.exceptions import ConfigError
+from baidu_automation.storage.credential_store import AppCredentials, CredentialStore
 
 
 def test_defaults_loaded_from_toml():
@@ -205,3 +206,216 @@ def test_public_dict_includes_compress_settings():
     assert public["compress_format"] == "7z"
     assert public["compress_level"] == 5
     assert public["compress_volume_size"] is None
+
+
+def test_profile_credentials_override_dotenv_and_set_source(tmp_path):
+    """profiles/<alias>/credentials.dat 覆盖 .env 凭据, 且 credential_source 为 profile."""
+    (tmp_path / ".env").write_text(
+        "\n".join(
+            [
+                "BD_APP_KEY=env-ak",
+                "BD_APP_SECRET=env-sk",
+                "BD_APP_ID=10001",
+                "BD_APP_NAME=env-app",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    user_dir = tmp_path / "user-config"
+    CredentialStore.for_profile(user_dir / "profiles" / "work").save(
+        AppCredentials(
+            app_key="prof-ak",
+            app_secret="prof-sk",
+            app_id="20002",
+            app_name="work-app",
+        )
+    )
+
+    base = Settings(user_config_dir=user_dir)
+    assert base.credential_source == "dotenv"
+    assert base.require_credentials() == ("env-ak", "env-sk")
+    assert base.app_id == "10001"
+    assert base.app_name == "env-app"
+
+    work = base.with_account("work")
+    assert work.credential_source == "profile"
+    assert work.require_credentials() == ("prof-ak", "prof-sk")
+    assert work.app_id == "20002"
+    assert work.app_name == "work-app"
+
+
+def test_profile_config_toml_overrides_non_secret_fields_and_ignores_unknown(tmp_path):
+    """profiles/<alias>/config.toml 覆盖非敏感字段, 忽略未知键与敏感字段."""
+    (tmp_path / ".env").write_text(
+        "\n".join(
+            [
+                "BD_APP_KEY=dotenv-ak",
+                "BD_APP_SECRET=dotenv-sk",
+                "BD_APP_NAME=dotenv-app",
+                "BD_ALLOW_ARBITRARY_PATH=true",
+                "BD_MAX_CONCURRENCY=4",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    user_dir = tmp_path / "user-config"
+    profile_dir = user_dir / "profiles" / "work"
+    profile_dir.mkdir(parents=True)
+    dl_root = tmp_path / "downloads"
+    (profile_dir / "config.toml").write_text(
+        "\n".join(
+            [
+                'app_name = "toml-app"',
+                "allow_arbitrary_path = false",
+                f'download_root = "{dl_root.as_posix()}"',
+                "max_concurrency = 8",
+                'app_key = "should-be-ignored"',
+                'app_secret = "should-be-ignored"',
+                'unknown_field = "ignored"',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    work = Settings(user_config_dir=user_dir).with_account("work")
+    assert work.app_name == "toml-app"
+    assert work.allow_arbitrary_path is False
+    assert work.download_root == dl_root
+    assert work.max_concurrency == 8
+    assert work.require_credentials() == ("dotenv-ak", "dotenv-sk")
+    assert work.credential_source == "dotenv"
+    assert not hasattr(work, "unknown_field")
+
+
+def test_env_vars_override_profile_credentials_and_config(monkeypatch, tmp_path):
+    """OS 环境变量优先于 profiles/<alias>/credentials.dat 与 config.toml."""
+    user_dir = tmp_path / "user-config"
+    profile_dir = user_dir / "profiles" / "work"
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "config.toml").write_text(
+        'app_name = "toml-app"\nmax_concurrency = 6\n',
+        encoding="utf-8",
+    )
+    CredentialStore.for_profile(profile_dir).save(
+        AppCredentials(
+            app_key="prof-ak",
+            app_secret="prof-sk",
+            app_id="20002",
+            app_name="prof-app",
+        )
+    )
+
+    monkeypatch.setenv("BD_APP_KEY", "os-ak")
+    monkeypatch.setenv("BD_APP_SECRET", "os-sk")
+    monkeypatch.setenv("BD_APP_NAME", "os-app")
+    monkeypatch.setenv("BD_MAX_CONCURRENCY", "12")
+
+    work = Settings(user_config_dir=user_dir).with_account("work")
+    assert work.credential_source == "env"
+    assert work.require_credentials() == ("os-ak", "os-sk")
+    assert work.app_name == "os-app"
+    assert work.max_concurrency == 12
+    assert work.app_id == "20002"
+
+
+def test_explicit_kwargs_override_profile_credentials(tmp_path):
+    """显式构造参数优先于 profiles/<alias>/credentials.dat, 且 credential_source 为 explicit."""
+    user_dir = tmp_path / "user-config"
+    CredentialStore.for_profile(user_dir / "profiles" / "work").save(
+        AppCredentials(
+            app_key="prof-ak",
+            app_secret="prof-sk",
+            app_id="20002",
+            app_name="prof-app",
+        )
+    )
+
+    work = Settings(
+        user_config_dir=user_dir,
+        app_key="explicit-ak",
+        app_secret="explicit-sk",
+    ).with_account("work")
+    assert work.credential_source == "explicit"
+    assert work.require_credentials() == ("explicit-ak", "explicit-sk")
+    assert work.app_id == "20002"
+    assert work.app_name == "prof-app"
+
+
+def test_switching_accounts_does_not_leak_profile_overrides(tmp_path):
+    """切换账户时不会把上一个账户的覆盖配置泄漏到下一个账户."""
+    user_dir = tmp_path / "user-config"
+    profile_a = user_dir / "profiles" / "a"
+    profile_a.mkdir(parents=True)
+    (profile_a / "config.toml").write_text(
+        'app_name = "app-a"\nallow_arbitrary_path = false\nmax_concurrency = 9\n',
+        encoding="utf-8",
+    )
+    CredentialStore.for_profile(profile_a).save(
+        AppCredentials(app_key="ak-a", app_secret="sk-a", app_id="111", app_name="app-a")
+    )
+
+    # 无 .env 时切换回无独立配置的账户 b 应回落到默认值与 none
+    base_no_env = Settings(user_config_dir=user_dir)
+    acct_a = base_no_env.with_account("a")
+    assert acct_a.credential_source == "profile"
+    assert acct_a.require_credentials() == ("ak-a", "sk-a")
+    assert acct_a.app_name == "app-a"
+    assert acct_a.allow_arbitrary_path is False
+    assert acct_a.max_concurrency == 9
+
+    acct_b = acct_a.with_account("b")
+    assert acct_b.credential_source == "none"
+    assert acct_b.is_configured is False
+    assert acct_b.app_id is None
+    assert acct_b.app_name is None
+    assert acct_b.allow_arbitrary_path is True
+    assert acct_b.max_concurrency == 4
+
+    # 存在 .env 时切换回无独立配置的账户 b 应回落到 .env 值
+    (tmp_path / ".env").write_text(
+        "BD_APP_KEY=env-ak\nBD_APP_SECRET=env-sk\nBD_APP_NAME=env-app\n",
+        encoding="utf-8",
+    )
+    base_with_env = Settings(user_config_dir=user_dir)
+    acct_b_env = base_with_env.with_account("a").with_account("b")
+    assert acct_b_env.credential_source == "dotenv"
+    assert acct_b_env.require_credentials() == ("env-ak", "env-sk")
+    assert acct_b_env.app_name == "env-app"
+    assert acct_b_env.allow_arbitrary_path is True
+    assert acct_b_env.max_concurrency == 4
+
+
+def test_invalid_profile_config_toml_raises_config_error(tmp_path):
+    """非法的 profiles/<alias>/config.toml 应抛出 ConfigError."""
+    user_dir = tmp_path / "user-config"
+    profile_dir = user_dir / "profiles" / "broken"
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "config.toml").write_text("app_name = [unclosed\n", encoding="utf-8")
+
+    base = Settings(user_config_dir=user_dir)
+    with pytest.raises(ConfigError) as excinfo:
+        base.with_account("broken")
+    assert "读取账户配置文件失败" in str(excinfo.value)
+
+
+def test_public_dict_masks_profile_credentials_and_shows_source(tmp_path):
+    """to_public_dict() 应包含 credential_source 并脱敏来自 credentials.dat 的凭据."""
+    user_dir = tmp_path / "user-config"
+    CredentialStore.for_profile(user_dir / "profiles" / "work").save(
+        AppCredentials(
+            app_key="secret-ak-123",
+            app_secret="secret-sk-456",
+            app_id="30003",
+            app_name="work-app",
+        )
+    )
+
+    work = Settings(user_config_dir=user_dir).with_account("work")
+    public = work.to_public_dict()
+    assert public["credential_source"] == "profile"
+    assert public["app_key"] == "***"
+    assert public["app_secret"] == "***"
+    assert public["app_id"] == "30003"
+    assert public["app_name"] == "work-app"
+    assert "secret-ak-123" not in repr(public)
+    assert "secret-sk-456" not in repr(public)

@@ -11,9 +11,10 @@ from baidu_automation.adapters.baidu.transport import HttpTransport
 from baidu_automation.api.auth import OAuthAPI
 from baidu_automation.core.config import Settings, get_settings
 from baidu_automation.core.constants import DEVICE_POLL_MIN_INTERVAL
-from baidu_automation.core.exceptions import APIError, AuthenticationError
+from baidu_automation.core.exceptions import APIError, AuthenticationError, ConfigError
 from baidu_automation.core.lock import FileLock
 from baidu_automation.core.logging import get_logger
+from baidu_automation.storage.profile_store import ProfileMeta, ProfileStore
 from baidu_automation.storage.token_store import TokenData, TokenStore
 
 logger = get_logger()
@@ -177,6 +178,29 @@ class AuthService:
 
     def logout(self) -> None:
         self.store.clear()
+
+    def bind_identity(
+        self,
+        *,
+        uk: int,
+        baidu_name: str = "",
+        force: bool = False,
+        clear_on_conflict: bool = False,
+    ) -> ProfileMeta:
+        """将当前账户档与百度账号绑定; 冲突时按需清理刚写入的令牌."""
+        profile_store = ProfileStore(self.settings.user_config_dir)
+        try:
+            return profile_store.bind(
+                self.settings.profile_name,
+                uk=uk,
+                baidu_name=baidu_name,
+                app_name=self.settings.app_name or "",
+                force=force,
+            )
+        except ConfigError:
+            if clear_on_conflict:
+                self.store.clear()
+            raise
 
     def close(self) -> None:
         self.transport.close()

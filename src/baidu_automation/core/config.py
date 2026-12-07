@@ -6,13 +6,15 @@
 
 from __future__ import annotations
 
+import os
 import re
+import tomllib
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from platformdirs import user_config_dir as _user_config_dir
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, PrivateAttr, SecretStr, field_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -80,6 +82,18 @@ class Settings(BaseSettings):
     server_token: SecretStr | None = None
     server_host: str = "127.0.0.1"
     server_port: int = 8765
+
+    _explicit_fields: set[str] = PrivateAttr(default_factory=set)
+    _base_snapshot: dict[str, Any] = PrivateAttr(default_factory=dict)
+    _profile_credentials_loaded: bool = PrivateAttr(default=False)
+
+    def __init__(self, **values: Any) -> None:
+        explicit = set(values.keys())
+        super().__init__(**values)
+        self._explicit_fields = explicit
+        self._base_snapshot = {field: getattr(self, field) for field in _OVERLAY_FIELDS}
+        if self.account:
+            self._apply_profile_overlay_in_place()
 
     @field_validator("sevenzip_path", "compress_volume_size", mode="before")
     @classmethod
@@ -149,9 +163,74 @@ class Settings(BaseSettings):
         return self.user_config_dir / "logs" / self.profile_name
 
     def with_account(self, account: str | None) -> Settings:
-        """返回指定账户的配置副本, 不修改全局单例."""
+        """返回指定账户的配置副本, 并按优先级叠加账户级配置与凭据."""
         normalized = DEFAULT_ACCOUNT if account is None else normalize_account(account)
-        return self.model_copy(update={"account": normalized})
+        updates: dict[str, Any] = {
+            field: self._base_snapshot.get(field, getattr(self, field))
+            for field in _OVERLAY_FIELDS
+        }
+        updates["account"] = normalized
+        clone = self.model_copy(update=updates)
+        clone._explicit_fields = set(self._explicit_fields)
+        clone._base_snapshot = dict(self._base_snapshot)
+        clone._profile_credentials_loaded = False
+        clone._apply_profile_overlay_in_place()
+        return clone
+
+    def _is_locked_field(self, field: str) -> bool:
+        """显式传参或 OS 环境变量锁定的字段, 不允许被账户级文件覆盖."""
+        if field in self._explicit_fields:
+            return True
+        return f"{ENV_PREFIX}{field.upper()}" in os.environ
+
+    def _apply_profile_overlay_in_place(self) -> None:
+        """从 profile_dir 读取 config.toml 与 credentials.dat 并应用覆盖."""
+        from baidu_automation.storage.credential_store import CredentialStore
+
+        overlay: dict[str, Any] = {}
+        config_path = self.profile_dir / "config.toml"
+        if config_path.is_file():
+            try:
+                with config_path.open("rb") as handle:
+                    raw = tomllib.load(handle)
+            except (OSError, tomllib.TOMLDecodeError) as exc:
+                raise ConfigError("读取账户配置文件失败", detail=f"{config_path}: {exc}") from exc
+            for key, value in raw.items():
+                if key in _PROFILE_CONFIG_FIELDS and not self._is_locked_field(key):
+                    overlay[key] = value
+
+        creds = CredentialStore.for_profile(self.profile_dir).load()
+        loaded_profile_creds = False
+        if creds is not None:
+            if not self._is_locked_field("app_key"):
+                overlay["app_key"] = SecretStr(creds.app_key)
+                loaded_profile_creds = True
+            if not self._is_locked_field("app_secret"):
+                overlay["app_secret"] = SecretStr(creds.app_secret)
+                loaded_profile_creds = True
+            if creds.app_id is not None and not self._is_locked_field("app_id"):
+                overlay["app_id"] = creds.app_id
+            if creds.app_name is not None and not self._is_locked_field("app_name"):
+                overlay["app_name"] = creds.app_name
+
+        if overlay:
+            validated = type(self).model_validate({**self.model_dump(), **overlay})
+            for key in overlay:
+                object.__setattr__(self, key, getattr(validated, key))
+        self._profile_credentials_loaded = loaded_profile_creds
+
+    @property
+    def credential_source(self) -> str:
+        """当前生效应用凭据的来源: explicit / env / profile / dotenv / none."""
+        if not self.is_configured:
+            return "none"
+        if "app_key" in self._explicit_fields or "app_secret" in self._explicit_fields:
+            return "explicit"
+        if f"{ENV_PREFIX}APP_KEY" in os.environ or f"{ENV_PREFIX}APP_SECRET" in os.environ:
+            return "env"
+        if self._profile_credentials_loaded:
+            return "profile"
+        return "dotenv"
 
     @property
     def is_configured(self) -> bool:
@@ -205,6 +284,7 @@ class Settings(BaseSettings):
             "app_secret": "***" if self.app_secret else None,
             "app_id": self.app_id,
             "app_name": self.app_name,
+            "credential_source": self.credential_source,
             "log_level": self.log_level,
             "request_timeout": self.request_timeout,
             "retry_attempts": self.retry_attempts,
@@ -225,6 +305,20 @@ class Settings(BaseSettings):
             "server_port": self.server_port,
         }
 
+
+_PROFILE_CONFIG_FIELDS = frozenset(
+    {
+        "app_name",
+        "app_id",
+        "allow_arbitrary_path",
+        "download_root",
+        "auto_refresh",
+        "verify_account",
+        "request_timeout",
+        "max_concurrency",
+    }
+)
+_OVERLAY_FIELDS = _PROFILE_CONFIG_FIELDS | frozenset({"app_key", "app_secret"})
 
 _ACCOUNT_RE = re.compile(ACCOUNT_ALIAS_PATTERN)
 

@@ -148,6 +148,70 @@ def test_remove_resets_active_pointer(tmp_path):
     assert store.active() is None
 
 
+def test_bind_rejects_duplicate_uk_across_aliases(tmp_path):
+    store = _store(tmp_path)
+    store.bind("default", uk=892640217, baidu_name="主号")
+
+    with pytest.raises(ConfigError) as excinfo:
+        store.bind("work", uk=892640217, baidu_name="主号")
+
+    assert "default" in str(excinfo.value)
+
+
+def test_bind_force_allows_duplicate_uk_across_aliases(tmp_path):
+    store = _store(tmp_path)
+    store.bind("default", uk=892640217, baidu_name="主号")
+
+    meta = store.bind("work", uk=892640217, baidu_name="主号", force=True)
+
+    assert meta.uk == 892640217
+    assert [m.alias for m in store.find_by_uk(892640217)] == ["default", "work"]
+
+
 def test_remove_missing_account_raises(tmp_path):
     with pytest.raises(ConfigError):
         _store(tmp_path).remove("missing")
+
+
+@pytest.mark.parametrize("filename", ["credentials.dat", "config.toml"])
+def test_is_account_and_list_recognize_credentials_or_config_only(tmp_path, filename: str):
+    """仅包含 credentials.dat 或 config.toml 的目录也应被识别为账户."""
+    store = _store(tmp_path)
+    profile_dir = store.profile_dir("work")
+    profile_dir.mkdir(parents=True)
+    (profile_dir / filename).write_bytes(b"data")
+
+    assert store.is_account("work") is True
+    assert [meta.alias for meta in store.list()] == ["work"]
+
+
+def test_remove_default_preserves_credentials_and_config(tmp_path):
+    """默认注销应保留 credentials.dat 与 config.toml, 仅删除 token.dat 与 profile.toml."""
+    store = _store(tmp_path)
+    store.bind("work", uk=1)
+    profile_dir = store.profile_dir("work")
+    (profile_dir / "token.dat").write_bytes(b"token")
+    (profile_dir / "credentials.dat").write_bytes(b"creds")
+    (profile_dir / "config.toml").write_text('app_key = "ak"\n', encoding="utf-8")
+
+    store.remove("work", purge=False)
+
+    assert not (profile_dir / "token.dat").exists()
+    assert not (profile_dir / "profile.toml").exists()
+    assert (profile_dir / "credentials.dat").exists()
+    assert (profile_dir / "config.toml").exists()
+
+
+def test_remove_purge_deletes_credentials_and_config(tmp_path):
+    """purge=True 时应连同 credentials.dat 与 config.toml 一起删除."""
+    store = _store(tmp_path)
+    store.bind("work", uk=1)
+    profile_dir = store.profile_dir("work")
+    (profile_dir / "credentials.dat").write_bytes(b"creds")
+    (profile_dir / "config.toml").write_text('app_key = "ak"\n', encoding="utf-8")
+
+    store.remove("work", purge=True)
+
+    assert not profile_dir.exists()
+    assert not (profile_dir / "credentials.dat").exists()
+    assert not (profile_dir / "config.toml").exists()

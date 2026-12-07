@@ -8,6 +8,7 @@ import time
 from typer.testing import CliRunner
 
 from baidu_automation.cli.app import app
+from baidu_automation.storage.credential_store import AppCredentials, CredentialStore
 from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.token_store import TokenData, TokenStore
 
@@ -142,3 +143,107 @@ def test_remove_purge(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert not store.exists("work")
+
+
+def test_set_app_saves_credentials_and_updates_list_json(tmp_path, monkeypatch):
+    store = _setup(tmp_path, monkeypatch)
+
+    result = runner.invoke(
+        app,
+        [
+            "account",
+            "set-app",
+            "work",
+            "--app-key",
+            "ak1",
+            "--app-secret",
+            "sk1",
+            "--app-name",
+            "app1",
+            "--app-id",
+            "id1",
+        ],
+    )
+
+    assert result.exit_code == 0
+    cred_store = CredentialStore.for_profile(store.profile_dir("work"))
+    assert cred_store.exists()
+    loaded = cred_store.load()
+    assert loaded == AppCredentials(
+        app_key="ak1",
+        app_secret="sk1",
+        app_id="id1",
+        app_name="app1",
+    )
+
+    listed = runner.invoke(app, ["account", "list", "--json"])
+    assert listed.exit_code == 0
+    rows = json.loads(listed.output)
+    work = next(row for row in rows if row["alias"] == "work")
+    assert work["app_name"] == "app1"
+    assert work["credential_source"] == "profile"
+
+
+def test_set_app_prompts_for_secret_when_omitted(tmp_path, monkeypatch):
+    store = _setup(tmp_path, monkeypatch)
+
+    result = runner.invoke(
+        app,
+        ["account", "set-app", "personal", "--app-key", "ak2"],
+        input="secret_from_prompt\n",
+    )
+
+    assert result.exit_code == 0
+    assert "AppSecret" in result.output
+    loaded = CredentialStore.for_profile(store.profile_dir("personal")).load()
+    assert loaded is not None
+    assert loaded.app_key == "ak2"
+    assert loaded.app_secret == "secret_from_prompt"
+
+
+def test_set_app_key_change_clears_token_and_same_key_preserves(tmp_path, monkeypatch):
+    store = _setup(tmp_path, monkeypatch)
+    token_store = TokenStore(store.profile_dir("work") / "token.dat")
+    assert token_store.exists()
+
+    # 首次设置不同的 app_key, 应清除旧令牌并提示重新登录
+    changed = runner.invoke(
+        app,
+        ["account", "set-app", "work", "--app-key", "ak1", "--app-secret", "sk1"],
+    )
+    assert changed.exit_code == 0
+    assert not token_store.exists()
+    assert "重新登录" in changed.output
+
+    # 恢复令牌后使用相同的 app_key 更新 secret, 应保留令牌
+    token_store.save(
+        TokenData(access_token="a2", refresh_token="r2", expires_at=int(time.time()) + 3600)
+    )
+    same = runner.invoke(
+        app,
+        ["account", "set-app", "work", "--app-key", "ak1", "--app-secret", "sk2"],
+    )
+    assert same.exit_code == 0
+    assert token_store.exists()
+    assert "重新登录" not in same.output
+
+
+def test_clear_app_removes_credentials_and_token_idempotently(tmp_path, monkeypatch):
+    store = _setup(tmp_path, monkeypatch)
+    profile_dir = store.profile_dir("work")
+    cred_store = CredentialStore.for_profile(profile_dir)
+    token_store = TokenStore(profile_dir / "token.dat")
+
+    cred_store.save(AppCredentials(app_key="ak1", app_secret="sk1", app_name="app1"))
+    assert cred_store.exists()
+    assert token_store.exists()
+
+    cleared = runner.invoke(app, ["account", "clear-app", "work"])
+    assert cleared.exit_code == 0
+    assert not cred_store.exists()
+    assert not token_store.exists()
+
+    # 再次执行应幂等成功
+    again = runner.invoke(app, ["account", "clear-app", "work"])
+    assert again.exit_code == 0
+    assert "未配置专属应用凭据" in again.output

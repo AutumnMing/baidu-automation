@@ -7,10 +7,10 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 
 from baidu_automation.adapters.baidu.models import FileEntry, UserInfo
-from baidu_automation.core.exceptions import TaskError
+from baidu_automation.core.exceptions import StorageError, TaskError
 from baidu_automation.sdk import Baidu
 from baidu_automation.server.auth import verify_token
-from baidu_automation.server.deps import get_baidu, get_tasks
+from baidu_automation.server.deps import get_baidu, get_tasks, resolved_settings
 from baidu_automation.server.executor import TransferRunner
 from baidu_automation.server.models import (
     CopyRequest,
@@ -22,6 +22,7 @@ from baidu_automation.server.models import (
     TransferRequest,
 )
 from baidu_automation.services.auth_service import AuthService
+from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.tasks.manager import TaskManager
 from baidu_automation.tasks.states import TaskStatus
 
@@ -32,13 +33,58 @@ router = APIRouter(dependencies=[Depends(verify_token)])
 
 
 @router.get("/auth/status")
-def auth_status(request: Request) -> dict:
-    service = AuthService(request.app.state.settings)
+def auth_status(
+    request: Request,
+    account: str | None = Header(default=None, alias="X-BD-Account"),
+) -> dict:
+    settings = resolved_settings(request.app.state.settings, account)
+    service = AuthService(settings)
     try:
         snapshot = service.status()
     finally:
         service.close()
-    return asdict(snapshot)
+    return {"account": settings.profile_name, **asdict(snapshot)}
+
+
+@router.get("/accounts")
+def list_accounts(request: Request) -> list[dict]:
+    base = request.app.state.settings
+    store = ProfileStore(base.user_config_dir)
+    active = store.active()
+    rows: list[dict] = []
+    for meta in store.list():
+        acc_settings = base.with_account(meta.alias)
+        service = AuthService(acc_settings)
+        token_info: dict[str, object]
+        try:
+            try:
+                snapshot = service.status()
+                token_info = {
+                    "logged_in": snapshot.logged_in,
+                    "expired": snapshot.expired,
+                    "expires_in_seconds": snapshot.expires_in_seconds,
+                }
+            except StorageError as exc:
+                token_info = {
+                    "logged_in": False,
+                    "expired": False,
+                    "expires_in_seconds": 0,
+                    "token_error": exc.message,
+                }
+        finally:
+            service.close()
+        rows.append(
+            {
+                "alias": meta.alias,
+                "uk": meta.uk,
+                "baidu_name": meta.baidu_name,
+                "app_name": acc_settings.app_name or meta.app_name,
+                "credential_source": acc_settings.credential_source,
+                "active": meta.alias == active,
+                **token_info,
+            }
+        )
+    return rows
 
 
 @router.get("/user/info", response_model=UserInfo)
