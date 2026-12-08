@@ -383,6 +383,10 @@ create（合并分片生成文件）
 
 规则：文件 < 4 MB 时 `block_list` 只含整体 MD5（返回空数组等价于 `[0]`）；> 4 MB 需本地按分片大小切分并逐片计算 MD5。错误码：`-7`、`-10`。状态：DOC+。
 
+**实测补充（2026-12-08）：**
+
+- 对 64 KB 与 512 KB 新上传文件立即以相同内容（含传入 `content-md5` + `slice-md5`）对新路径调用 `precreate`，均返回 `return_type=1, block_list=[0]`（未立即触发 `return_type=2` 秒传）。`upload.py` 已按 `return_type == 2` 短路跳过 `locateupload` 与分片上传，直接 `create`。状态：**实测**。
+
 ### 6.3 获取上传域名 `locateupload`
 
 | 项目 | 内容 |

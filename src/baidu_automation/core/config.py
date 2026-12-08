@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     request_timeout: float = 30.0
     retry_attempts: int = 3
     max_concurrency: int = 4
+    single_upload_limit: int = Field(default=4 * 1024 * 1024, ge=0)
     auto_refresh: bool = True
     # 与 config/default.toml 保持一致: 安装后没有仓库 TOML 时也按此默认值生效
     allow_arbitrary_path: bool = True

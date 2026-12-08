@@ -21,6 +21,8 @@ from typing import Any
 
 from baidu_automation.adapters.baidu.progress import ProgressCallback, UploadProgress
 from baidu_automation.api.transfer import TransferAPI
+from baidu_automation.core.constants import PCS_BASE
+from baidu_automation.core.enums import ErrorCode
 from baidu_automation.core.exceptions import (
     APIError,
     HTTPError,
@@ -31,6 +33,20 @@ from baidu_automation.core.exceptions import (
 
 DEFAULT_CHUNK_SIZE = 4 * 1024 * 1024
 MAX_PARTS = 1024
+
+# rtype(precreate/create) -> ondup(pcs/file 单步上传) 语义映射:
+# ondup 官方取值: fail(冲突失败) / newcopy(冲突重命名) / overwrite(冲突覆盖)
+_RTYPE_TO_ONDUP: dict[int, str] = {
+    0: "fail",
+    1: "newcopy",
+    2: "newcopy",
+    3: "overwrite",
+}
+_SINGLE_UPLOAD_UNSUPPORTED_ERRNOS = frozenset({ErrorCode.NO_PERMISSION, 31024})
+
+
+def _ondup_for_rtype(rtype: int) -> str:
+    return _RTYPE_TO_ONDUP.get(rtype, "newcopy")
 
 # 官方错误码 -> 可读提示
 _ERROR_HINTS = {
@@ -116,6 +132,7 @@ class UploadAdapter:
         remote_path: str,
         *,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
+        single_upload_limit: int = 0,
         rtype: int = 1,
         progress: ProgressCallback | None = None,
         is_cancelled: Callable[[], bool] | None = None,
@@ -142,6 +159,17 @@ class UploadAdapter:
         mtime_ns = stat.st_mtime_ns
         if size <= 0:
             raise UploadError("不支持上传空文件", detail=str(local_path))
+
+        if single_upload_limit > 0 and size <= single_upload_limit:
+            single_result = self._try_single_upload(
+                local_path,
+                remote_path,
+                size=size,
+                rtype=rtype,
+                progress=progress,
+            )
+            if single_result is not None:
+                return single_result
 
         effective_state_dir = state_dir if state_dir is not None else self._state_dir
         state_path = (
@@ -494,6 +522,52 @@ class UploadAdapter:
     def _check_cancelled(is_cancelled: Callable[[], bool] | None) -> None:
         if is_cancelled is not None and is_cancelled():
             raise UploadCancelledError("上传任务已取消")
+
+    def _try_single_upload(
+        self,
+        local_path: Path,
+        remote_path: str,
+        *,
+        size: int,
+        rtype: int,
+        progress: ProgressCallback | None,
+    ) -> UploadResult | None:
+        """小文件单步上传; 仅在接口不支持/无权限时返回 None 以便回退分片路径."""
+        ondup = _ondup_for_rtype(rtype)
+        try:
+            data = local_path.read_bytes()
+        except OSError as exc:
+            raise UploadError("读取本地文件失败", detail=str(exc)) from exc
+        try:
+            created = self._transfer.rapid_upload(
+                PCS_BASE, remote_path, data, ondup=ondup
+            )
+        except APIError as exc:
+            if exc.errno in _SINGLE_UPLOAD_UNSUPPORTED_ERRNOS:
+                return None
+            raise self._translate(exc) from exc
+        except HTTPError as exc:
+            if exc.status_code in (403, 404):
+                return None
+            raise
+
+        if progress is not None:
+            progress(
+                UploadProgress(
+                    filename=local_path.name,
+                    uploaded_bytes=size,
+                    total_bytes=size,
+                    part_index=1,
+                    part_total=1,
+                )
+            )
+        return UploadResult(
+            path=str(created.get("path") or remote_path),
+            size=int(created.get("size") or size),
+            fs_id=created.get("fs_id"),
+            md5=created.get("md5"),
+            part_count=1,
+        )
 
     @staticmethod
     def _read_part(handle, seq: int, chunk_size: int, size: int) -> bytes:

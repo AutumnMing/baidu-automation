@@ -67,6 +67,7 @@ class UploadService:
 
         kwargs: dict[str, object] = {
             "chunk_size": self.chunk_size,
+            "single_upload_limit": self._client.settings.single_upload_limit,
             "rtype": 3 if overwrite else 1,
             "progress": progress,
         }

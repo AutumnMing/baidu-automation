@@ -41,6 +41,8 @@ class StubTransfer:
         self.fail_part_once: int | None = None
         self.create_fail_with: APIError | None = None
         self.precreate_calls = 0
+        self.rapid_calls: list[tuple[str, str, bytes, str]] = []
+        self.rapid_fail_with: Exception | None = None
 
     def precreate(self, path, size, block_list, *, isdir=0, rtype=1):
         if self.fail_with is not None:
@@ -76,6 +78,12 @@ class StubTransfer:
             raise self.create_fail_with
         self.create_args = (path, size, list(block_list), uploadid)
         return {"path": path, "size": size, "fs_id": 42, "md5": "cloud-md5"}
+
+    def rapid_upload(self, host, path, data, *, ondup="fail"):
+        if self.rapid_fail_with is not None:
+            raise self.rapid_fail_with
+        self.rapid_calls.append((host, path, data, ondup))
+        return {"path": path, "size": len(data), "fs_id": 99, "md5": "rapid-md5"}
 
 
 def make_adapter(stub: StubTransfer) -> UploadAdapter:
@@ -317,3 +325,84 @@ def test_concurrent_chunk_upload_completes_all_parts(tmp_path):
     assert sorted(stub.parts) == [(0, b"AAAA"), (1, b"BBBB"), (2, b"CCCC"), (3, b"DDDD")]
     assert events[-1].percent == 100.0
     assert list(state_dir.glob("*.json")) == []
+
+
+def test_small_file_uses_single_step_upload_without_create(tmp_path):
+    payload = b"small payload"
+    local = tmp_path / "small.txt"
+    local.write_bytes(payload)
+    stub = StubTransfer()
+    events: list[UploadProgress] = []
+
+    result = make_adapter(stub).upload_file(
+        local,
+        "/apps/demo/small.txt",
+        single_upload_limit=1024,
+        rtype=3,
+        progress=events.append,
+    )
+
+    assert len(stub.rapid_calls) == 1
+    assert stub.rapid_calls[0][1:] == ("/apps/demo/small.txt", payload, "overwrite")
+    assert stub.precreate_calls == 0
+    assert stub.locate_called is False
+    assert stub.create_args is None
+    assert result.fs_id == 99
+    assert events[-1].percent == 100.0
+
+
+def test_large_file_above_limit_uses_chunked_upload(tmp_path):
+    payload = b"A" * 20
+    local = tmp_path / "large.bin"
+    local.write_bytes(payload)
+    stub = StubTransfer()
+
+    result = make_adapter(stub).upload_file(
+        local,
+        "/apps/demo/large.bin",
+        chunk_size=8,
+        single_upload_limit=10,
+    )
+
+    assert stub.rapid_calls == []
+    assert stub.precreate_calls == 1
+    assert stub.create_args is not None
+    assert result.part_count == 3
+
+
+def test_single_step_upload_falls_back_on_unsupported_error(tmp_path):
+    payload = b"fallback"
+    local = tmp_path / "fb.txt"
+    local.write_bytes(payload)
+    stub = StubTransfer()
+    stub.rapid_fail_with = APIError("无上传权限", errno=31024)
+
+    result = make_adapter(stub).upload_file(
+        local,
+        "/apps/demo/fb.txt",
+        single_upload_limit=1024,
+    )
+
+    assert stub.rapid_calls == []
+    assert stub.precreate_calls == 1
+    assert len(stub.parts) == 1
+    assert stub.create_args is not None
+    assert result.fs_id == 42
+
+
+def test_single_step_upload_does_not_fallback_on_conflict_error(tmp_path):
+    local = tmp_path / "dup.txt"
+    local.write_bytes(b"dup")
+    stub = StubTransfer()
+    stub.rapid_fail_with = APIError("文件已存在", errno=31061)
+
+    with pytest.raises(UploadError, match="31061"):
+        make_adapter(stub).upload_file(
+            local,
+            "/apps/demo/dup.txt",
+            single_upload_limit=1024,
+            rtype=0,
+        )
+
+    assert stub.precreate_calls == 0
+    assert stub.parts == []

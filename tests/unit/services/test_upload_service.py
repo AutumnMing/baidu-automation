@@ -39,6 +39,7 @@ class FakeUploadAdapter:
         remote_path,
         *,
         chunk_size,
+        single_upload_limit=0,
         rtype,
         progress=None,
         is_cancelled=None,
