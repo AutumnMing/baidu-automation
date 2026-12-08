@@ -161,3 +161,45 @@ def test_access_token_not_in_logs():
     joined = "".join(captured)
     assert TOKEN not in joined
     assert "access_token" in joined
+
+
+def test_rate_limit_errno_retries_then_succeeds():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if len(calls) == 1:
+            return httpx.Response(200, json={"errno": 20012, "errmsg": "rate limited"})
+        return httpx.Response(200, json={"errno": 0, "ok": True})
+
+    transport = make_transport(handler, max_attempts=3)
+    assert transport.get_json("https://pan.baidu.com/x")["ok"] is True
+    assert len(calls) == 2
+
+
+def test_rate_limit_errno_exhausted_raises_api_error():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        return httpx.Response(200, json={"errno": 31034, "errmsg": "freq limited"})
+
+    transport = make_transport(handler, max_attempts=3)
+    with pytest.raises(APIError) as excinfo:
+        transport.post_json("https://pan.baidu.com/x", data={"a": "1"})
+    assert excinfo.value.errno == 31034
+    assert len(calls) == 3
+
+
+def test_non_rate_limit_errno_not_retried():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        return httpx.Response(200, json={"errno": -9})
+
+    transport = make_transport(handler, max_attempts=3)
+    with pytest.raises(APIError) as excinfo:
+        transport.get_json("https://pan.baidu.com/x")
+    assert excinfo.value.errno == -9
+    assert len(calls) == 1

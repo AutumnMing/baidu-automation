@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from baidu_automation.core.constants import API_TIMEOUT, SENSITIVE_KEYS, USER_AGENT
-from baidu_automation.core.enums import describe_error
+from baidu_automation.core.enums import ErrorCode, describe_error
 from baidu_automation.core.exceptions import (
     APIError,
     AuthenticationError,
@@ -35,6 +35,7 @@ DEFAULT_HEADERS = {
 }
 
 RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+RETRY_ERRNOS = frozenset({ErrorCode.RATE_LIMITED, ErrorCode.FREQUENCY_LIMITED})
 
 _MASK = "***"
 
@@ -193,14 +194,18 @@ class HttpTransport:
         *,
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        timeout: float | httpx.Timeout | None = None,
     ) -> Iterator[httpx.Response]:
         """流式请求: 响应体不整体载入内存, 由调用方逐块读取.
 
         流式场景不做自动重试, 由上层用 Range 从断点续传。
         """
         logger.debug("HTTP STREAM {} {} params={}", method, url, _safe_params(params))
+        kwargs: dict[str, Any] = {"params": params, "headers": headers}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         try:
-            with self._client.stream(method, url, params=params, headers=headers) as response:
+            with self._client.stream(method, url, **kwargs) as response:
                 if response.status_code >= 400:
                     response.read()
                     raise HTTPError(
@@ -216,7 +221,7 @@ class HttpTransport:
             raise NetworkError(f"网络请求失败: {method} {url}", detail=str(exc)) from exc
 
     def get_json(self, url: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        return self._parse_json(self.request("GET", url, params=params))
+        return self._request_json("GET", url, params=params)
 
     def post_json(
         self,
@@ -225,9 +230,29 @@ class HttpTransport:
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return self._parse_json(self.request("POST", url, params=params, data=data))
+        return self._request_json("POST", url, params=params, data=data)
 
     # --- 内部
+
+    def _request_json(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """发送 JSON 请求, 对限流业务码 (20012/31034) 做有限次退避重试."""
+        for attempt in range(1, self._max_attempts + 1):
+            response = self.request(method, url, params=params, data=data)
+            try:
+                return self._parse_json(response)
+            except APIError as exc:
+                if exc.errno in RETRY_ERRNOS and attempt < self._max_attempts:
+                    self._sleep(attempt)
+                    continue
+                raise
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def _parse_json(self, response: httpx.Response) -> dict[str, Any]:
         try:

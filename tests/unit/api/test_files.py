@@ -133,6 +133,80 @@ def test_meta_empty_list_raises():
         api.meta("/apps/autobp/missing.txt")
 
 
+def test_filemetas_posts_target_and_flags():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method_http"] = request.method
+        seen.update(dict(request.url.params))
+        seen["body"] = request.content.decode()
+        return httpx.Response(
+            200,
+            json={
+                "errno": 0,
+                "info": [
+                    {
+                        "fs_id": 101,
+                        "path": "/apps/autobp/a.txt",
+                        "server_filename": "a.txt",
+                        "size": 128,
+                        "dlink": "https://d.pcs.baidu.com/file/xxx",
+                    }
+                ],
+            },
+        )
+
+    entries = make_api(handler).filemetas(["/apps/autobp/a.txt"], dlink=True, blocks=True)
+
+    assert seen["method_http"] == "POST"
+    assert seen["method"] == "filemetas"
+    assert "dlink=1" in seen["body"]
+    assert "blocks=1" in seen["body"]
+    assert len(entries) == 1
+    assert entries[0].dlink == "https://d.pcs.baidu.com/file/xxx"
+
+
+def test_filemetas_empty_paths_returns_empty():
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={"errno": 0, "info": []})
+
+    assert make_api(handler).filemetas([]) == []
+    assert called is False
+
+
+def test_filemetas_by_fsids_gets_multimedia():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen.update(dict(request.url.params))
+        return httpx.Response(
+            200,
+            json={
+                "errno": 0,
+                "list": [{"fs_id": 10, "path": "/apps/autobp/a.txt", "server_filename": "a.txt"}],
+            },
+        )
+
+    entries = make_api(handler).filemetas_by_fsids([10], dlink=True)
+
+    assert seen["path"].endswith("/rest/2.0/xpan/multimedia")
+    assert seen["method"] == "filemetas"
+    assert seen["fsids"] == "[10]"
+    assert seen["dlink"] == "1"
+    assert [e.fs_id for e in entries] == [10]
+
+
+def test_filemetas_by_fsids_rejects_over_100():
+    api = make_api(lambda request: httpx.Response(200, json={"errno": 0, "list": []}))
+    with pytest.raises(ValueError, match="100"):
+        api.filemetas_by_fsids(list(range(101)))
+
+
 def test_list_all_follows_cursor():
     """cursor 分页: 第二次请求必须用响应里的 cursor 作为 start."""
     pages = [

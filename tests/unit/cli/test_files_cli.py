@@ -51,6 +51,21 @@ class FakeFilesAPI:
             block_list=["aaa", "bbb"],
         )
 
+    def filemetas(self, paths, **kwargs):
+        self.calls.append(("filemetas", list(paths)))
+        return [
+            FileEntry(
+                fs_id=9,
+                path=path,
+                server_filename=path.rsplit("/", 1)[-1],
+                size=4096,
+                category=6,
+                md5="cloudmd5",
+                block_list=["aaa", "bbb"],
+            )
+            for path in paths
+        ]
+
     def create_dir(self, path, **kwargs):
         self.calls.append(("create_dir", path))
         return {"path": path, "errno": 0}
@@ -187,7 +202,7 @@ def test_info_prints_details(monkeypatch):
     assert "4096 字节" in result.output
     assert "aaa" in result.output
     assert "分片数  : 2" in result.output
-    assert fake.files.calls[-1][0] == "meta"
+    assert fake.files.calls[-1][0] == "filemetas"
 
 
 def test_rename_move_copy_delegate(monkeypatch):

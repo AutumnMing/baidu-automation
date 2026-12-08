@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -179,8 +180,32 @@ class FileService:
         return self._client.files.search(key, dir_path=dir_path, recursion=int(recursion))
 
     def info(self, path: str) -> FileEntry:
+        """查询单个文件元信息; 主路径用 filemetas(target), 失败时回退父目录 list."""
         self._settings.assert_path_allowed(path)
-        return self._client.files.meta(path)
+        try:
+            entries = self._client.files.filemetas([path], dlink=True)
+            if entries:
+                return entries[0]
+        except APIError as exc:
+            if exc.errno not in (
+                ErrorCode.PATH_OUT_OF_SCOPE,
+                ErrorCode.UPLOAD_PATH_ERROR,
+                ErrorCode.NO_PERMISSION,
+            ):
+                raise
+        return self._info_from_parent_list(path)
+
+    def _info_from_parent_list(self, path: str) -> FileEntry:
+        """通过列出父目录并按路径或文件名匹配获取文件信息."""
+        normalized = path.rstrip("/") or "/"
+        if normalized == "/":
+            raise APIError("未查询到文件信息", errno=ErrorCode.FILE_NOT_FOUND, detail=path)
+        parent = posixpath.dirname(normalized)
+        name = posixpath.basename(normalized)
+        for entry in self._list_all_pages(parent, order="name", desc=False, page_size=1000):
+            if entry.path == normalized or entry.server_filename == name:
+                return entry
+        raise APIError("未查询到文件信息", errno=ErrorCode.FILE_NOT_FOUND, detail=path)
 
     def mkdir(self, path: str) -> dict:
         self._settings.assert_path_allowed(path)
@@ -205,8 +230,26 @@ class FileService:
             self._settings.assert_path_allowed(path)
         return self._client.files.delete(paths)
 
+    def _is_in_app_dir(self, remote_dir: str) -> bool:
+        app_dir = self._settings.app_dir
+        if not app_dir:
+            return False
+        normalized = remote_dir.rstrip("/") or "/"
+        return normalized == app_dir or normalized.startswith(f"{app_dir}/")
+
     def list_files(self, remote_dir: str) -> list[FileEntry]:
-        """递归列出目录下的文件(不含子目录)."""
+        """递归列出目录下的文件(不含子目录).
+
+        应用目录内优先用 listall 提速, 遇 20020/31064 回退逐层 list;
+        应用目录外直接走逐层 list.
+        """
         self._settings.assert_path_allowed(remote_dir)
-        entries = self._client.files.list_all(remote_dir, recursion=1)
-        return [entry for entry in entries if not entry.is_dir and entry.path]
+        if self._is_in_app_dir(remote_dir):
+            try:
+                entries = self._client.files.list_all(remote_dir, recursion=1)
+                return [entry for entry in entries if not entry.is_dir and entry.path]
+            except APIError as exc:
+                if exc.errno not in (ErrorCode.PATH_OUT_OF_SCOPE, ErrorCode.UPLOAD_PATH_ERROR):
+                    raise
+        result = self.list_tree(remote_dir, dirs_only=False, order="name", desc=False)
+        return [entry for entry in result.entries if not entry.is_dir and entry.path]

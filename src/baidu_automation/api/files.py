@@ -105,6 +105,68 @@ class FilesAPI(BaseAPI):
             raise APIError("未查询到文件信息", detail=path)
         return FileEntry.model_validate(items[0])
 
+    def filemetas(
+        self,
+        paths: list[str],
+        *,
+        dlink: bool = False,
+        blocks: bool = False,
+        media: bool = False,
+        web: bool = False,
+    ) -> list[FileEntry]:
+        """按路径批量查询文件元信息 (`POST /xpan/file?method=filemetas`)."""
+        if not paths:
+            return []
+        data: dict[str, Any] = {"target": json.dumps(paths, ensure_ascii=False)}
+        if dlink:
+            data["dlink"] = 1
+        if blocks:
+            data["blocks"] = 1
+        if media:
+            data["media"] = 1
+        if web:
+            data["web"] = 1
+        payload = self._transport.post_json(
+            FILE_URL,
+            params=self._params(method="filemetas"),
+            data=data,
+        )
+        items = payload.get("info") or payload.get("list") or []
+        return [FileEntry.model_validate(item) for item in items]
+
+    def filemetas_by_fsids(
+        self,
+        fsids: list[int],
+        *,
+        dlink: bool = False,
+        thumb: bool = False,
+        extra: bool = False,
+        needmedia: bool = False,
+        detail: bool = False,
+    ) -> list[FileEntry]:
+        """按 fs_id 批量查询文件元信息 (`GET /xpan/multimedia?method=filemetas`, 最多 100 个)."""
+        if not fsids:
+            return []
+        if len(fsids) > 100:
+            raise ValueError("fsids 每次最多传 100 个")
+        params: dict[str, Any] = self._params(
+            method="filemetas",
+            fsids=json.dumps(fsids),
+        )
+        if dlink:
+            params["dlink"] = 1
+        if thumb:
+            params["thumb"] = 1
+        if extra:
+            params["extra"] = 1
+        if needmedia:
+            params["needmedia"] = 1
+        if detail:
+            params["detail"] = 1
+        payload = self._transport.get_json(MULTIMEDIA_URL, params=params)
+        items = payload.get("list") or payload.get("info") or []
+        return [FileEntry.model_validate(item) for item in items]
+
     def search(
         self,
         key: str,
