@@ -99,6 +99,21 @@ class FakeBatches:
             download=DownloadResult(path=remote_path, local_path=Path("D:/out/a.txt"), size=10),
         )
 
+    def download_dir(self, remote_dir, local_dir, *, resume=True, concurrency=None):
+        from baidu_automation.services.batch_service import BatchResult
+
+        self.calls.append(("download_dir", remote_dir, local_dir, resume, concurrency))
+        return BatchResult(
+            [
+                BatchItemResult(
+                    source=f"{remote_dir}/a.txt",
+                    target=f"{local_dir}/a.txt",
+                    task=_task(),
+                    skipped=True,
+                )
+            ]
+        )
+
 
 class FakeBaidu:
     def __init__(self) -> None:
@@ -258,3 +273,16 @@ def test_run_uses_stdio_and_sets_account(monkeypatch):
 
     assert mcp_server._DEFAULT_ACCOUNT == "work"
     assert calls == {"transport": "stdio"}
+
+
+def test_download_dir_tool_returns_summary(fake_baidu):
+    result = mcp_server.download_dir("/apps/demo", "D:/out", resume=False, concurrency=2)
+
+    assert result == {
+        "total": 1,
+        "succeeded": 1,
+        "skipped": 1,
+        "failed": 0,
+        "failures": [],
+    }
+    assert fake_baidu.batches.calls[-1] == ("download_dir", "/apps/demo", "D:/out", False, 2)

@@ -86,6 +86,12 @@ class FakeRunner:
         self.calls.append((account, job.type, job.local_path, job.remote_path))
         return 42
 
+    def submit_download_dir(self, settings, account, job):
+        from baidu_automation.server.models import DownloadDirCreated
+
+        self.calls.append((account, "download_dir", job.remote_dir, job.local_dir))
+        return DownloadDirCreated(total=2, task_ids=[11, 12])
+
 
 def _entry(path: str) -> FileEntry:
     return FileEntry(fs_id=1, path=path, server_filename=path.rsplit("/", 1)[-1], size=10)
@@ -186,6 +192,20 @@ def test_create_transfer_validates_paths(tmp_path):
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION"
+
+
+def test_create_download_dir_endpoint(tmp_path):
+    runner = FakeRunner()
+    app, _ = _app(tmp_path, baidu_factory=lambda account: FakeBaidu(), runner=runner)
+    response = TestClient(app).post(
+        "/transfers/download-dir",
+        json={"remote_dir": "/apps/demo", "local_dir": "D:/out"},
+        headers={**AUTH, "X-BD-Account": "work"},
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"total": 2, "task_ids": [11, 12]}
+    assert runner.calls == [("work", "download_dir", "/apps/demo", "D:/out")]
 
 
 def test_tasks_endpoints_read_task_store(tmp_path):

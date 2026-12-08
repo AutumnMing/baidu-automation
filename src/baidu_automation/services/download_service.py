@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 from baidu_automation.adapters.baidu.client import BaiduClient
@@ -24,7 +25,13 @@ class DownloadService:
         *,
         name: str | None = None,
         resume: bool = True,
+        overwrite: bool = False,
+        expected_size: int | None = None,
+        expected_md5: str | None = None,
         progress: DownloadProgressCallback | None = None,
+        is_cancelled: Callable[[], bool] | None = None,
+        multipart: bool = True,
+        concurrency: int | None = None,
     ) -> DownloadResult:
         """下载单个文件到本地目录."""
         self._client.settings.assert_path_allowed(remote_path)
@@ -39,7 +46,13 @@ class DownloadService:
             app_id=app_id,
             user_id=user_id,
             resume=resume,
+            overwrite=overwrite,
+            expected_size=expected_size,
+            expected_md5=expected_md5,
             progress=progress,
+            is_cancelled=is_cancelled,
+            multipart=multipart,
+            concurrency=concurrency,
         )
 
     def download_dir(
@@ -48,6 +61,7 @@ class DownloadService:
         local_dir: str | Path,
         *,
         resume: bool = True,
+        overwrite: bool = False,
         progress: DownloadProgressCallback | None = None,
     ) -> list[DownloadResult]:
         """递归下载目录下的所有文件, 保留相对目录结构."""
@@ -70,6 +84,8 @@ class DownloadService:
                     target.parent,
                     name=target.name,
                     resume=resume,
+                    overwrite=overwrite,
+                    expected_size=entry.size,
                     progress=progress,
                 )
             )
@@ -101,10 +117,12 @@ class DownloadService:
         return directory / filename
 
     def _resolve_user_id(self) -> int | None:
-        """method=download 需要 user_id; 查询失败时回落到 dlink 路线."""
+        """method=download 需要 user_id; 查询失败时临时回落到 dlink 路线."""
         if self._user_id is None:
             try:
-                self._user_id = self._client.user.uinfo().uk
+                uk = self._client.user.uinfo().uk
             except BaiduAutomationError:
-                self._user_id = 0
-        return self._user_id or None
+                return None
+            if uk:
+                self._user_id = uk
+        return self._user_id

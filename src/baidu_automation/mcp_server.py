@@ -186,7 +186,37 @@ def download_file(
             name=name or None,
             resume=resume,
         )
-    return {"task": item.task.to_dict(), "local_path": item.target}
+    return {
+        "task": item.task.to_dict(),
+        "local_path": item.target,
+        "skipped": item.skipped,
+    }
+
+
+@server.tool()
+def download_dir(
+    remote_dir: str,
+    local_dir: str,
+    resume: bool = True,
+    concurrency: int = 0,
+    account: str = "",
+) -> dict:
+    """递归下载远端目录到本地目录, 保留目录结构并记录任务."""
+    with _open(account or None) as bd:
+        outcome = bd.batches.download_dir(
+            remote_dir,
+            local_dir,
+            resume=resume,
+            concurrency=concurrency or None,
+        )
+    failures = outcome.failures
+    return {
+        "total": outcome.total,
+        "succeeded": outcome.succeeded,
+        "skipped": outcome.skipped,
+        "failed": len(failures),
+        "failures": [{"path": item.source, "error": item.error} for item in failures],
+    }
 
 
 # --- 任务与认证

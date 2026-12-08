@@ -28,7 +28,9 @@ class FakeService:
     def local_path(self, remote, local_dir=None, name=None):
         return Path(local_dir or ".") / (name or PurePosixPath(remote).name)
 
-    def download_file(self, remote, local=None, *, name=None, resume=True, progress=None):
+    def download_file(
+        self, remote, local=None, *, name=None, resume=True, progress=None, is_cancelled=None
+    ):
         self.calls.append((remote, local, name, resume))
         return DownloadResult(
             path=remote, local_path=Path(local or ".") / (name or "a.bin"), size=1024
@@ -109,3 +111,36 @@ def test_download_dir_empty(monkeypatch, tmp_path):
     result = runner.invoke(app, ["download", "dir", "/apps/d", "--local", str(tmp_path)])
     assert result.exit_code == 0
     assert "没有可下载的文件" in result.output
+
+
+def test_download_dir_json_reports_skipped(monkeypatch, tmp_path):
+    import json
+
+    class SkippedService(FakeService):
+        def download_file(
+            self, remote, local=None, *, name=None, resume=True, progress=None, is_cancelled=None
+        ):
+            return DownloadResult(
+                path=remote,
+                local_path=Path(local or ".") / (name or "a.bin"),
+                size=100,
+                skipped=True,
+            )
+
+    entries = [FileEntry(fs_id=1, path="/apps/d/a.jpg", server_filename="a.jpg", size=100)]
+    FakeFileService.entries = entries
+    _patch(monkeypatch, SkippedService(entries=entries), tmp_path)
+
+    result = runner.invoke(
+        app, ["download", "dir", "/apps/d", "--local", str(tmp_path), "--json"]
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload == {
+        "total": 1,
+        "succeeded": 1,
+        "skipped": 1,
+        "failed": 0,
+        "failures": [],
+    }

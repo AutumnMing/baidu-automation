@@ -39,6 +39,26 @@ def test_open_download_uses_method_download(tmp_path):
     assert seen["range"] == "bytes=2-"
 
 
+def test_open_download_supports_bounded_range():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["range"] = request.headers.get("range", "")
+        return httpx.Response(
+            206,
+            content=b"llo",
+            headers={"content-range": "bytes 2-4/5", "content-length": "3"},
+        )
+
+    api = make_api(handler)
+    with api.open_download("/apps/demo/a.txt", app_id="1", user_id=2, start=2, end=4) as stream:
+        assert b"".join(stream.chunks) == b"llo"
+        assert stream.range_start == 2
+        assert stream.total_size == 5
+
+    assert seen["range"] == "bytes=2-4"
+
+
 def test_open_download_falls_back_to_dlink():
     calls: list[httpx.Request] = []
 
@@ -79,6 +99,7 @@ def test_content_range_total_is_parsed():
     api = make_api(handler)
     with api.open_download("/apps/demo/a.txt", app_id="1", user_id=2, start=7) as stream:
         assert stream.status_code == 206
+        assert stream.range_start == 7
         assert stream.total_size == 10
         b"".join(stream.chunks)
 

@@ -96,7 +96,9 @@ class FakeDownloadService:
     def __init__(self, client) -> None:
         pass
 
-    def download_file(self, remote, local=None, *, name=None, resume=True, progress=None):
+    def download_file(
+        self, remote, local=None, *, name=None, resume=True, progress=None, is_cancelled=None
+    ):
         FakeDownloadService.calls.append({"remote": remote, "name": name, "resume": resume})
 
 

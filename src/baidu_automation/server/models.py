@@ -62,6 +62,20 @@ class TransferCreated(BaseModel):
     status: str = "PENDING"
 
 
+class DownloadDirRequest(BaseModel):
+    """目录批量下载请求."""
+
+    remote_dir: str
+    local_dir: str
+    resume: bool = True
+    concurrency: int | None = None
+
+
+class DownloadDirCreated(BaseModel):
+    total: int
+    task_ids: list[int]
+
+
 class ErrorDetail(BaseModel):
     code: str
     message: str

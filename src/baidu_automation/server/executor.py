@@ -15,7 +15,7 @@ from baidu_automation.core.exceptions import BaiduAutomationError
 from baidu_automation.core.logging import get_logger
 from baidu_automation.runtime import build_tasks
 from baidu_automation.sdk import Baidu
-from baidu_automation.server.models import TransferRequest
+from baidu_automation.server.models import DownloadDirCreated, DownloadDirRequest, TransferRequest
 from baidu_automation.services.download_service import DownloadService
 from baidu_automation.services.upload_service import UploadService
 from baidu_automation.tasks.states import TaskType
@@ -55,6 +55,50 @@ class TransferRunner:
         task_id = int(task.id or 0)
         self._pool.submit(self._run, settings, task_id, job)
         return task_id
+
+    def submit_download_dir(
+        self,
+        base_settings: Settings,
+        account: str | None,
+        job: DownloadDirRequest,
+    ) -> DownloadDirCreated:
+        """列出目录文件并创建下载任务, 异步批量执行."""
+        settings = base_settings.with_account(resolve_account(account, base_settings))
+        base = job.remote_dir.rstrip("/")
+        local_root = Path(job.local_dir).expanduser()
+        task_specs: list[tuple[int, str, Path]] = []
+
+        with Baidu.from_settings(settings) as bd:
+            entries = bd.files.list_files(job.remote_dir)
+            for entry in entries:
+                if entry.is_dir or not entry.path:
+                    continue
+                relative = (
+                    entry.path[len(base) :].lstrip("/")
+                    if entry.path.startswith(base)
+                    else entry.path.lstrip("/")
+                )
+                target = local_root / relative
+                task = bd.tasks.create(
+                    TaskType.DOWNLOAD, entry.path, str(target), size=entry.size
+                )
+                task_id = int(task.id or 0)
+                task_specs.append((task_id, entry.path, target))
+
+        for task_id, remote_path, target in task_specs:
+            item_job = TransferRequest(
+                type="download",
+                remote_path=remote_path,
+                local_dir=str(target.parent),
+                name=target.name,
+                resume=job.resume,
+            )
+            self._pool.submit(self._run, settings, task_id, item_job)
+
+        return DownloadDirCreated(
+            total=len(task_specs),
+            task_ids=[spec[0] for spec in task_specs],
+        )
 
     def close(self) -> None:
         self._pool.shutdown(wait=False)

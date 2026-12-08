@@ -15,6 +15,8 @@ from baidu_automation.server.executor import TransferRunner
 from baidu_automation.server.models import (
     CopyRequest,
     DeleteRequest,
+    DownloadDirCreated,
+    DownloadDirRequest,
     MkdirRequest,
     MoveRequest,
     RenameRequest,
@@ -176,6 +178,20 @@ def create_transfer(
     runner: TransferRunner = request.app.state.runner
     task_id = runner.submit(request.app.state.settings, account, body)
     return TransferCreated(task_id=task_id)
+
+
+@router.post(
+    "/transfers/download-dir",
+    response_model=DownloadDirCreated,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_download_dir(
+    request: Request,
+    body: DownloadDirRequest,
+    account: str | None = Header(default=None, alias="X-BD-Account"),
+) -> DownloadDirCreated:
+    runner: TransferRunner = request.app.state.runner
+    return runner.submit_download_dir(request.app.state.settings, account, body)
 
 
 @router.get("/tasks")

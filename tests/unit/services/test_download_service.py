@@ -17,7 +17,22 @@ class FakeDownloadAdapter:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    def download(self, remote_path, local_path, *, app_id, user_id, resume, progress=None):
+    def download(
+        self,
+        remote_path,
+        local_path,
+        *,
+        app_id,
+        user_id,
+        resume,
+        overwrite=False,
+        expected_size=None,
+        expected_md5=None,
+        progress=None,
+        is_cancelled=None,
+        multipart=True,
+        concurrency=None,
+    ):
         self.calls.append(
             {
                 "remote": remote_path,
@@ -148,3 +163,16 @@ def test_download_dir_skips_directories(tmp_path):
 
     assert results == []
     assert client.download.calls == []
+
+
+def test_uinfo_transient_failure_retries_on_next_call(tmp_path):
+    client = FakeClient(uinfo_fail=True)
+    service = make_service(client)
+
+    service.download_file("/apps/autobp/a.bin", tmp_path)
+    assert client.download.calls[0]["user_id"] is None
+
+    # 恢复后再次下载应能重新解析到 uk
+    client.user.fail = False
+    service.download_file("/apps/autobp/b.bin", tmp_path)
+    assert client.download.calls[1]["user_id"] == 892640217

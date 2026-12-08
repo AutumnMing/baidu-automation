@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import sys
+import threading
+import time
 
 import typer
 
@@ -34,6 +36,59 @@ def _progress_printer(progress: DownloadProgress) -> None:
         typer.echo(f"\r  {progress.percent:5.1f}%", nl=False)
     else:
         typer.echo(f"\r  {format_bytes(progress.downloaded_bytes)}", nl=False)
+
+
+class _DirProgressPrinter:
+    """目录并发下载时的线程安全聚合进度输出."""
+
+    def __init__(self, *, json_out: bool = False, min_interval: float = 0.2) -> None:
+        self._lock = threading.Lock()
+        self._by_file: dict[str, tuple[int, int]] = {}
+        self._total_files = 0
+        self._started_at = time.monotonic()
+        self._last_printed = 0.0
+        self._min_interval = min_interval
+        self._json_out = json_out
+
+    def on_plan(self, count: int, workers: int) -> None:
+        with self._lock:
+            self._total_files = count
+        if not self._json_out and not json_active():
+            typer.echo(f"开始下载 {count} 个文件, 并发 {workers}")
+
+    def __call__(self, progress: DownloadProgress) -> None:
+        if self._json_out or json_active() or not sys.stdout.isatty():
+            return
+        now = time.monotonic()
+        with self._lock:
+            self._by_file[progress.filename] = (
+                progress.downloaded_bytes,
+                progress.total_bytes or 0,
+            )
+            if now - self._last_printed < self._min_interval:
+                return
+            self._last_printed = now
+            downloaded = sum(item[0] for item in self._by_file.values())
+            known_total = sum(item[1] for item in self._by_file.values())
+            done_files = sum(
+                1 for d, t in self._by_file.values() if t > 0 and d >= t
+            )
+            elapsed = max(0.001, now - self._started_at)
+            speed = int(downloaded / elapsed)
+            total_files = self._total_files or len(self._by_file)
+
+        if known_total > 0:
+            pct = min(100.0, downloaded / known_total * 100)
+            line = (
+                f"\r  [{done_files}/{total_files}] {pct:5.1f}% "
+                f"({format_bytes(downloaded)}/{format_bytes(known_total)}, {format_bytes(speed)}/s)"
+            )
+        else:
+            line = (
+                f"\r  [{done_files}/{total_files}] "
+                f"{format_bytes(downloaded)} ({format_bytes(speed)}/s)"
+            )
+        typer.echo(line, nl=False)
 
 
 @download_app.command("file")
@@ -67,12 +122,21 @@ def download_file(
     result = item.download
     assert result is not None
     if json_out:
-        emit_json({"task": item.task.to_dict(), "local_path": item.target})
+        emit_json(
+            {
+                "task": item.task.to_dict(),
+                "local_path": item.target,
+                "skipped": result.skipped,
+            }
+        )
         return
 
     if sys.stdout.isatty():
         typer.echo()
-    typer.echo(f"下载完成: {item.target}")
+    if result.skipped:
+        typer.echo(f"跳过已存在完整文件: {item.target}")
+    else:
+        typer.echo(f"下载完成: {item.target}")
     typer.echo(f"  大小 {format_bytes(result.size)}")
     if result.resumed_from:
         typer.echo(f"  从 {format_bytes(result.resumed_from)} 处续传")
@@ -94,6 +158,7 @@ def download_dir(
     bind_json(json_out)
     settings = current_settings(ctx)
     manager = build_tasks(settings, recover=True)
+    dir_progress = _DirProgressPrinter(json_out=json_out)
     with build_client(settings) as client:
         service = BatchService(
             settings,
@@ -106,17 +171,21 @@ def download_dir(
             local,
             resume=not no_resume,
             concurrency=concurrency,
-            on_plan=lambda count, workers: typer.echo(
-                f"开始下载 {count} 个文件, 并发 {workers}", err=json_active()
-            ),
+            progress=dir_progress,
+            on_plan=dir_progress.on_plan,
         )
 
     if outcome.total == 0:
         if json_out:
-            emit_json({"total": 0, "succeeded": 0, "failed": 0, "failures": []})
+            emit_json(
+                {"total": 0, "succeeded": 0, "skipped": 0, "failed": 0, "failures": []}
+            )
         else:
             typer.echo("目录下没有可下载的文件")
         return
+
+    if not json_out and sys.stdout.isatty():
+        typer.echo()
 
     failures = outcome.failures
     if json_out:
@@ -124,12 +193,15 @@ def download_dir(
             {
                 "total": outcome.total,
                 "succeeded": outcome.succeeded,
+                "skipped": outcome.skipped,
                 "failed": len(failures),
                 "failures": [{"path": item.source, "error": item.error} for item in failures],
             }
         )
     else:
-        typer.echo(f"下载完成: {outcome.succeeded} 个文件, 失败 {len(failures)}")
+        typer.echo(
+            f"下载完成: {outcome.succeeded} 个文件 (跳过 {outcome.skipped}), 失败 {len(failures)}"
+        )
         for item in failures:
             typer.echo(f"  - {item.source}: {item.error}")
 
