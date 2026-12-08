@@ -25,7 +25,7 @@
 ## 环境要求
 
 - Python 3.13+
-- Windows 10/11（其他平台未验证）
+- Windows 10/11（已实测）；Linux / macOS（已通过 Linux CI 单元测试，真实账号端到端待实机验证；非 Windows 下令牌与凭据降级为 `0600` 权限明文文件保存，请注意本机文件权限保护）
 - 7-Zip（可选，仅 `bd compress dir` 需要；支持 `7z` 在 PATH 或 `BD_SEVENZIP_PATH`）
 
 ## 安装
@@ -408,7 +408,7 @@ bd version
 | job | 触发条件 | 内容 |
 | --- | --- | --- |
 | `quality` | push / PR | ruff 检查与格式、mypy、单元测试（不含集成标记）、构建 wheel |
-| `e2e` | 手动 dispatch 且勾选 `run_e2e` | Windows runner 上跑集成测试与 `scripts/e2e_check.py` |
+| `e2e` | 手动 dispatch 且勾选 `run_e2e` | Windows runner 上设 `BD_RUN_INTEGRATION=1` 跑集成测试（`-rs` 输出跳过原因）与 `scripts/e2e_check.py` |
 
 `e2e` 需要以下 Repository secrets：
 

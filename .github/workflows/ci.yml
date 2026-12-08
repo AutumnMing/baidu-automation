@@ -95,7 +95,9 @@ jobs:
           PY
 
       - name: 集成测试
-        run: python -m pytest tests/integration -q -m integration
+        env:
+          BD_RUN_INTEGRATION: "1"
+        run: python -m pytest tests/integration -v -rs -m integration
 
       - name: 端到端验证
         run: python scripts/e2e_check.py
