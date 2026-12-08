@@ -471,7 +471,7 @@ class UploadAdapter:
                     pool.submit(upload_one, handle, seq): seq for seq in pending
                 }
                 pending_futures = set(futures.keys())
-                first_error: Exception | None = None
+                first_error: BaseException | None = None
                 while pending_futures:
                     done_futures, pending_futures = wait(
                         pending_futures, return_when=FIRST_COMPLETED

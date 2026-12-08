@@ -95,13 +95,14 @@ def test_upload_then_download_roundtrip(client, remote_dir, tmp_path):
         assert _md5(result.local_path) == _md5(path)
 
 
-def test_task_persistence_across_manager(client, remote_dir, tmp_path):
+def test_task_persistence_across_manager(client, remote_dir, tmp_path, monkeypatch):
     db_path = tmp_path / "tasks.db"
     first = TaskManager(TaskStore(db_path))
     task = first.create(TaskType.DOWNLOAD, "/apps/x.bin", str(tmp_path / "x.bin"))
     first.start(task)
 
-    # 模拟进程重启: 新管理器把 RUNNING 标为 PAUSED
+    # 模拟进程重启: 原持有进程已退出, 新管理器把 RUNNING 标为 PAUSED
+    monkeypatch.setattr("baidu_automation.tasks.manager.pid_alive", lambda pid: False)
     second = TaskManager(TaskStore(db_path))
     recovered = second.recover()
 
