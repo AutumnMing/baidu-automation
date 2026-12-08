@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
 import typer
 
-from baidu_automation.cli.deps import bind_json, current_settings, emit_json
+from baidu_automation.cli.deps import (
+    bind_json,
+    build_client,
+    current_settings,
+    emit_json,
+    format_bytes,
+)
 from baidu_automation.core.config import Settings, normalize_account
-from baidu_automation.core.exceptions import ConfigError, StorageError
+from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError, StorageError
+from baidu_automation.services.user_service import UserService
 from baidu_automation.storage.credential_store import AppCredentials, CredentialStore
-from baidu_automation.storage.profile_store import ProfileStore
+from baidu_automation.storage.profile_store import ProfileMeta, ProfileStore
 from baidu_automation.storage.token_store import TokenStore
 
 account_app = typer.Typer(help="账户管理", no_args_is_help=True)
@@ -86,16 +96,108 @@ def current(ctx: typer.Context) -> None:
 @account_app.command("use")
 def use(
     ctx: typer.Context,
-    alias: str = typer.Argument(..., help="账户别名"),
+    alias: str | None = typer.Argument(None, help="账户别名"),
+    interactive: bool = typer.Option(False, "--interactive", "-i", help="交互式选择默认账户"),
 ) -> None:
     """把指定账户设为默认账户."""
     settings = current_settings(ctx)
     store = ProfileStore(settings.user_config_dir)
-    alias = normalize_account(alias)
-    if not store.is_account(alias):
-        raise ConfigError("账户不存在", detail=f"{alias}; 请先 bd -a {alias} auth login")
-    store.set_active(alias)
-    typer.echo(f"默认账户已切换为 {alias}")
+
+    if interactive:
+        metas = store.list()
+        if not metas:
+            raise ConfigError("还没有账户", detail="请先 bd -a <别名> auth login")
+        active = store.active()
+        for idx, meta in enumerate(metas, start=1):
+            mark = "*" if meta.alias == active else " "
+            name = meta.baidu_name or "(未绑定)"
+            typer.echo(f"{idx}. {mark} {meta.alias:<12} {name}")
+        raw = typer.prompt("请选择账户编号或别名").strip()
+        if raw.isdigit():
+            pos = int(raw)
+            if not 1 <= pos <= len(metas):
+                raise ConfigError("编号超出范围", detail=raw)
+            selected = metas[pos - 1].alias
+        else:
+            selected = normalize_account(raw)
+    elif alias is not None:
+        selected = normalize_account(alias)
+    else:
+        raise ConfigError("请指定账户别名或使用 --interactive")
+
+    if not store.is_account(selected):
+        raise ConfigError("账户不存在", detail=f"{selected}; 请先 bd -a {selected} auth login")
+    store.set_active(selected)
+    typer.echo(f"默认账户已切换为 {selected}")
+
+
+def _query_account_usage(settings: Settings, meta: ProfileMeta) -> dict[str, Any]:
+    """只读查询单个账户的网盘容量, 失败时返回带 error 的占位结果."""
+    acc_settings = settings.with_account(meta.alias)
+    try:
+        with build_client(acc_settings, verify=False) as client:
+            quota = UserService(client).quota()
+    except BaiduAutomationError as exc:
+        return {
+            "alias": meta.alias,
+            "uk": meta.uk,
+            "baidu_name": meta.baidu_name,
+            "total": None,
+            "used": None,
+            "free": None,
+            "used_ratio": None,
+            "expire": None,
+            "error": str(exc),
+        }
+    return {
+        "alias": meta.alias,
+        "uk": meta.uk,
+        "baidu_name": meta.baidu_name,
+        "total": quota.total,
+        "used": quota.used,
+        "free": quota.free,
+        "used_ratio": round(quota.used_ratio, 4),
+        "expire": quota.expire,
+        "error": None,
+    }
+
+
+@account_app.command("usage")
+def usage(
+    ctx: typer.Context,
+    json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+) -> None:
+    """只读汇总所有账户的网盘容量使用情况."""
+    bind_json(json_out)
+    settings = current_settings(ctx)
+    store = ProfileStore(settings.user_config_dir)
+    metas = store.list()
+
+    if not metas:
+        if json_out:
+            emit_json([])
+        else:
+            typer.echo("还没有账户, 请执行 bd -a <别名> auth login")
+        return
+
+    with ThreadPoolExecutor(max_workers=min(4, len(metas))) as pool:
+        rows = list(pool.map(lambda m: _query_account_usage(settings, m), metas))
+
+    if json_out:
+        emit_json(rows)
+    else:
+        for row in rows:
+            if row["error"]:
+                typer.echo(f"{row['alias']:<12} 查询失败: {row['error']}")
+            else:
+                typer.echo(
+                    f"{row['alias']:<12} 已用 {format_bytes(row['used'])} / "
+                    f"总计 {format_bytes(row['total'])} "
+                    f"(剩余 {format_bytes(row['free'])}, {row['used_ratio'] * 100:.1f}%)"
+                )
+
+    if any(row["error"] for row in rows):
+        raise typer.Exit(code=1)
 
 
 @account_app.command("rename")

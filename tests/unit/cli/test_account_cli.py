@@ -247,3 +247,58 @@ def test_clear_app_removes_credentials_and_token_idempotently(tmp_path, monkeypa
     again = runner.invoke(app, ["account", "clear-app", "work"])
     assert again.exit_code == 0
     assert "未配置专属应用凭据" in again.output
+
+
+def test_use_interactive_selects_by_index(tmp_path, monkeypatch):
+    store = _setup(tmp_path, monkeypatch)
+    # _setup creates "personal" and "work" (sorted alphabetically: personal=1, work=2)
+    result = runner.invoke(app, ["account", "use", "--interactive"], input="2\n")
+
+    assert result.exit_code == 0, result.output
+    assert store.active() == "work"
+    assert "默认账户已切换为 work" in result.output
+
+
+def test_usage_outputs_all_accounts_json_and_text(tmp_path, monkeypatch):
+    from baidu_automation.adapters.baidu.models import Quota
+    from baidu_automation.core.exceptions import AuthenticationError
+
+    _setup(tmp_path, monkeypatch)
+
+    class _FakeUser:
+        def __init__(self, alias: str) -> None:
+            self._alias = alias
+
+        def quota(self) -> Quota:
+            if self._alias == "personal":
+                raise AuthenticationError("未登录")
+            return Quota(total=1000, used=250, free=750, expire=False)
+
+    class _FakeClient:
+        def __init__(self, alias: str) -> None:
+            self.user = _FakeUser(alias)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+    monkeypatch.setattr(
+        "baidu_automation.cli.account.build_client",
+        lambda settings, verify=False: _FakeClient(settings.account or "default"),
+    )
+
+    # partial failure -> prints partial results and exits non-zero
+    res_json = runner.invoke(app, ["account", "usage", "--json"])
+    assert res_json.exit_code == 1
+    rows = json.loads(res_json.output)
+    by_alias = {row["alias"]: row for row in rows}
+    assert by_alias["work"]["used"] == 250
+    assert by_alias["work"]["error"] is None
+    assert "未登录" in by_alias["personal"]["error"]
+
+    res_text = runner.invoke(app, ["account", "usage"])
+    assert res_text.exit_code == 1
+    assert "work" in res_text.output
+    assert "查询失败" in res_text.output

@@ -188,3 +188,37 @@ def test_resume_compress_task_is_rejected(tmp_path, monkeypatch):
     assert isinstance(result.exception, TaskError)
     assert "压缩任务不支持恢复" in str(result.exception)
     assert manager.get(task.id or 0).status.value == "FAILED"
+
+
+def test_list_all_accounts_merges_and_tags_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    m_work = TaskManager(TaskStore(tmp_path / "profiles" / "work" / "tasks.db"))
+    m_work.create(TaskType.UPLOAD, "a.txt", "/apps/a.txt", size=100)
+    m_personal = TaskManager(TaskStore(tmp_path / "profiles" / "personal" / "tasks.db"))
+    m_personal.create(TaskType.DOWNLOAD, "/apps/b.bin", "b.bin", size=200)
+
+    res_json = runner.invoke(app, ["task", "list", "--all", "--json"])
+    assert res_json.exit_code == 0, res_json.output
+    payload = json.loads(res_json.output)
+    assert {item["account"] for item in payload} == {"work", "personal"}
+
+    res_text = runner.invoke(app, ["task", "list", "--all"])
+    assert res_text.exit_code == 0, res_text.output
+    assert "[work]" in res_text.output
+    assert "[personal]" in res_text.output
+
+
+def test_list_all_accounts_skips_corrupt_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    m_work = TaskManager(TaskStore(tmp_path / "profiles" / "work" / "tasks.db"))
+    m_work.create(TaskType.UPLOAD, "a.txt", "/apps/a.txt", size=100)
+    bad_dir = tmp_path / "profiles" / "broken"
+    bad_dir.mkdir(parents=True, exist_ok=True)
+    (bad_dir / "tasks.db").write_bytes(b"not a sqlite db")
+
+    result = runner.invoke(app, ["task", "list", "--all", "--json"])
+    assert result.exit_code == 0
+    # stderr 告警不应污染 stdout 的 JSON 载荷, 但 CliRunner 默认合并输出, 故从首行 '[' 起解析
+    payload = json.loads(result.output[result.output.index("[") :])
+    assert len(payload) == 1
+    assert payload[0]["account"] == "work"

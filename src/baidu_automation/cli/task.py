@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path, PurePosixPath
 
 import typer
@@ -14,18 +15,26 @@ from baidu_automation.cli.deps import (
     emit_json,
     format_bytes,
 )
-from baidu_automation.core.exceptions import BaiduAutomationError, TaskError
+from baidu_automation.core.config import Settings
+from baidu_automation.core.exceptions import BaiduAutomationError, StorageError, TaskError
+from baidu_automation.core.logging import get_logger
 from baidu_automation.services.download_service import DownloadService
 from baidu_automation.services.upload_service import UploadService
+from baidu_automation.storage.profile_store import ProfileStore
+from baidu_automation.storage.task_store import TaskStore
+from baidu_automation.tasks.manager import TaskManager
 from baidu_automation.tasks.models import Task
 from baidu_automation.tasks.states import TaskStatus, TaskType
+
+logger = get_logger()
 
 task_app = typer.Typer(help="任务查询、取消与恢复", no_args_is_help=True)
 
 
-def _print_task(task: Task) -> None:
+def _print_task(task: Task, *, account: str | None = None) -> None:
+    prefix = f"[{account}] " if account else ""
     typer.echo(
-        f"#{task.id:<4} {task.type.value:<8} {task.status.value:<10} "
+        f"{prefix}#{task.id:<4} {task.type.value:<8} {task.status.value:<10} "
         f"{task.percent:5.1f}%  {format_bytes(task.transferred)}/{format_bytes(task.size)}"
     )
     typer.echo(f"      {task.source} -> {task.target}")
@@ -34,17 +43,38 @@ def _print_task(task: Task) -> None:
     typer.echo(f"      更新于 {task.updated_at}")
 
 
+def _list_all_accounts_tasks(
+    settings: Settings, wanted: TaskStatus | None, limit: int
+) -> list[tuple[str, Task]]:
+    """只读遍历全部账户的任务库, 损坏库跳过并告警."""
+    store = ProfileStore(settings.user_config_dir)
+    collected: list[tuple[str, Task]] = []
+    for meta in store.list():
+        db_path = store.profile_dir(meta.alias) / "tasks.db"
+        if not db_path.exists():
+            continue
+        try:
+            tasks = TaskManager(TaskStore(db_path)).list_tasks(status=wanted, limit=limit)
+        except (sqlite3.Error, StorageError, OSError) as exc:
+            logger.warning("跳过损坏的任务库 {}: {}", db_path, exc)
+            typer.echo(f"警告: 跳过损坏的任务库 ({meta.alias}): {exc}", err=True)
+            continue
+        collected.extend((meta.alias, item) for item in tasks)
+    collected.sort(key=lambda pair: (pair[1].updated_at, pair[1].id or 0), reverse=True)
+    return collected[:limit]
+
+
 @task_app.command("list")
 def list_tasks(
     ctx: typer.Context,
     status: str = typer.Option(None, "--status", "-s", help="按状态过滤"),
     limit: int = typer.Option(20, "--limit", "-l", help="返回条数"),
+    all_accounts: bool = typer.Option(False, "--all", help="查看全部账户的任务"),
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
     """列出任务."""
     bind_json(json_out)
     settings = current_settings(ctx)
-    manager = build_tasks(settings)
 
     wanted: TaskStatus | None = None
     if status:
@@ -54,6 +84,19 @@ def list_tasks(
             valid = ", ".join(item.value for item in TaskStatus)
             raise TaskError("未知的任务状态", detail=f"可选: {valid}") from exc
 
+    if all_accounts:
+        items = _list_all_accounts_tasks(settings, wanted, limit)
+        if json_out:
+            emit_json([{**task.to_dict(), "account": alias} for alias, task in items])
+            return
+        if not items:
+            typer.echo("没有任务")
+            return
+        for alias, task in items:
+            _print_task(task, account=alias)
+        return
+
+    manager = build_tasks(settings)
     tasks = manager.list_tasks(status=wanted, limit=limit)
     if json_out:
         emit_json([task.to_dict() for task in tasks])
