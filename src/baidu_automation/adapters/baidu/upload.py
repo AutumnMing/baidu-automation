@@ -48,6 +48,7 @@ _SINGLE_UPLOAD_UNSUPPORTED_ERRNOS = frozenset({ErrorCode.NO_PERMISSION, 31024})
 def _ondup_for_rtype(rtype: int) -> str:
     return _RTYPE_TO_ONDUP.get(rtype, "newcopy")
 
+
 # 官方错误码 -> 可读提示
 _ERROR_HINTS = {
     -10: "网盘容量不足",
@@ -178,15 +179,19 @@ class UploadAdapter:
             else None
         )
 
-        resumed = self._try_load_state(
-            state_path,
-            local_path=local_path,
-            remote_path=remote_path,
-            size=size,
-            mtime_ns=mtime_ns,
-            chunk_size=chunk_size,
-            rtype=rtype,
-        ) if resume and state_path is not None else None
+        resumed = (
+            self._try_load_state(
+                state_path,
+                local_path=local_path,
+                remote_path=remote_path,
+                size=size,
+                mtime_ns=mtime_ns,
+                chunk_size=chunk_size,
+                rtype=rtype,
+            )
+            if resume and state_path is not None
+            else None
+        )
 
         if resumed is not None:
             block_list, uploadid, orig_needed, done_set = resumed
@@ -413,9 +418,7 @@ class UploadAdapter:
         total_parts = len(orig_needed)
         # 续传时从已传分片字节数起算进度
         uploaded = sum(
-            min(chunk_size, size - seq * chunk_size)
-            for seq in orig_needed
-            if seq in done_set
+            min(chunk_size, size - seq * chunk_size) for seq in orig_needed if seq in done_set
         )
         completed_parts = len(done_set)
         host_index = 0
@@ -539,9 +542,7 @@ class UploadAdapter:
         except OSError as exc:
             raise UploadError("读取本地文件失败", detail=str(exc)) from exc
         try:
-            created = self._transfer.rapid_upload(
-                PCS_BASE, remote_path, data, ondup=ondup
-            )
+            created = self._transfer.rapid_upload(PCS_BASE, remote_path, data, ondup=ondup)
         except APIError as exc:
             if exc.errno in _SINGLE_UPLOAD_UNSUPPORTED_ERRNOS:
                 return None

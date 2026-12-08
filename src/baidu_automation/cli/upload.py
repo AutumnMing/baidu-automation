@@ -87,7 +87,9 @@ def upload_file(
     remote: str = typer.Option(None, "--remote", "-r", help="远端目录, 默认应用目录"),
     name: str = typer.Option(None, "--name", help="远端文件名, 默认同名"),
     overwrite: bool = typer.Option(False, "--overwrite", help="覆盖同名文件"),
-    skip_existing: bool = typer.Option(False, "--skip-existing", help="远端存在同大小/MD5 文件时跳过"),
+    skip_existing: bool = typer.Option(
+        False, "--skip-existing", help="远端存在同大小/MD5 文件时跳过"
+    ),
     no_resume: bool = typer.Option(False, "--no-resume", help="不续传, 从头上传"),
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出结果"),
 ) -> None:
@@ -138,7 +140,9 @@ def upload_dir(
     local: Path = typer.Argument(..., help="本地目录路径"),
     remote: str = typer.Option(None, "--remote", "-r", help="远端根目录, 默认应用目录"),
     overwrite: bool = typer.Option(False, "--overwrite", help="覆盖同名文件"),
-    skip_existing: bool = typer.Option(False, "--skip-existing", help="远端存在同大小/MD5 文件时跳过"),
+    skip_existing: bool = typer.Option(
+        False, "--skip-existing", help="远端存在同大小/MD5 文件时跳过"
+    ),
     no_resume: bool = typer.Option(False, "--no-resume", help="不续传, 从头上传"),
     concurrency: int = typer.Option(None, "--concurrency", "-c", help="并发数, 默认取配置"),
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出结果"),

@@ -19,9 +19,7 @@ from baidu_automation.tasks.states import TaskStatus, TaskType
 
 
 class FakeUpload:
-    def __init__(
-        self, *, fail_on: set[str] | None = None, skip_on: set[str] | None = None
-    ) -> None:
+    def __init__(self, *, fail_on: set[str] | None = None, skip_on: set[str] | None = None) -> None:
         self.calls: list[tuple] = []
         self.fail_on = fail_on or set()
         self.skip_on = skip_on or set()

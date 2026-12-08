@@ -70,9 +70,7 @@ class _DirProgressPrinter:
             self._last_printed = now
             downloaded = sum(item[0] for item in self._by_file.values())
             known_total = sum(item[1] for item in self._by_file.values())
-            done_files = sum(
-                1 for d, t in self._by_file.values() if t > 0 and d >= t
-            )
+            done_files = sum(1 for d, t in self._by_file.values() if t > 0 and d >= t)
             elapsed = max(0.001, now - self._started_at)
             speed = int(downloaded / elapsed)
             total_files = self._total_files or len(self._by_file)
@@ -177,9 +175,7 @@ def download_dir(
 
     if outcome.total == 0:
         if json_out:
-            emit_json(
-                {"total": 0, "succeeded": 0, "skipped": 0, "failed": 0, "failures": []}
-            )
+            emit_json({"total": 0, "succeeded": 0, "skipped": 0, "failed": 0, "failures": []})
         else:
             typer.echo("目录下没有可下载的文件")
         return

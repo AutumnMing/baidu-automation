@@ -79,9 +79,7 @@ class TransferRunner:
                     else entry.path.lstrip("/")
                 )
                 target = local_root / relative
-                task = bd.tasks.create(
-                    TaskType.DOWNLOAD, entry.path, str(target), size=entry.size
-                )
+                task = bd.tasks.create(TaskType.DOWNLOAD, entry.path, str(target), size=entry.size)
                 task_id = int(task.id or 0)
                 task_specs.append((task_id, entry.path, target))
 

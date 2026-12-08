@@ -73,7 +73,9 @@ def login(
     use_code: bool = typer.Option(
         False, "--code", help="授权码模式(强制输入账号密码, 便于指定账号)"
     ),
-    force: bool = typer.Option(False, "--force", help="账户档已绑定其他百度账号或重复绑定时强制覆盖"),
+    force: bool = typer.Option(
+        False, "--force", help="账户档已绑定其他百度账号或重复绑定时强制覆盖"
+    ),
 ) -> None:
     """登录百度账号并保存令牌.
 

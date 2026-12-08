@@ -422,9 +422,7 @@ def test_cancel_mid_download_preserves_part_for_resume(tmp_path):
         return checks >= 4
 
     with pytest.raises(DownloadCancelledError):
-        make_adapter(source).download(
-            "/apps/demo/a.bin", target, is_cancelled=is_cancelled
-        )
+        make_adapter(source).download("/apps/demo/a.bin", target, is_cancelled=is_cancelled)
 
     assert not target.exists()
     assert part.read_bytes() == b"abc"

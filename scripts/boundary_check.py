@@ -32,9 +32,7 @@ class BoundaryRunner:
         self.results: list[dict[str, str]] = []
 
     def record(self, code: str, title: str, status: str, detail: str) -> None:
-        self.results.append(
-            {"code": code, "title": title, "status": status, "detail": detail}
-        )
+        self.results.append({"code": code, "title": title, "status": status, "detail": detail})
         print(f"[{status:<4}] {code} {title}: {detail}")
 
     def run(self) -> None:

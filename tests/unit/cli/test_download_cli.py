@@ -131,9 +131,7 @@ def test_download_dir_json_reports_skipped(monkeypatch, tmp_path):
     FakeFileService.entries = entries
     _patch(monkeypatch, SkippedService(entries=entries), tmp_path)
 
-    result = runner.invoke(
-        app, ["download", "dir", "/apps/d", "--local", str(tmp_path), "--json"]
-    )
+    result = runner.invoke(app, ["download", "dir", "/apps/d", "--local", str(tmp_path), "--json"])
 
     assert result.exit_code == 0
     payload = json.loads(result.stdout)

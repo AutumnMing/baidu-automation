@@ -256,9 +256,7 @@ def set_app(
         raise ConfigError("AppKey 不能为空")
 
     raw_secret = (
-        app_secret
-        if app_secret is not None
-        else typer.prompt("AppSecret", hide_input=True)
+        app_secret if app_secret is not None else typer.prompt("AppSecret", hide_input=True)
     )
     clean_secret = raw_secret.strip()
     if not clean_secret:
@@ -290,7 +288,9 @@ def set_app(
     token_store = TokenStore(profile_dir / "token.dat")
     if token_store.exists() and old_key != clean_key:
         token_store.clear()
-        typer.echo(f"检测到 AppKey 变更, 已清除 {alias} 的旧令牌, 请执行 bd -a {alias} auth login 重新登录")
+        typer.echo(
+            f"检测到 AppKey 变更, 已清除 {alias} 的旧令牌, 请执行 bd -a {alias} auth login 重新登录"
+        )
 
     typer.echo(f"已保存账户 {alias} 的应用凭据 (app_name={app_name or '(未指定)'})")
 

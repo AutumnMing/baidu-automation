@@ -387,9 +387,7 @@ class DownloadAdapter:
                 and isinstance(meta.get("done"), list)
             ):
                 done_set = {
-                    int(i)
-                    for i in meta["done"]
-                    if isinstance(i, int) and 0 <= i < len(ranges)
+                    int(i) for i in meta["done"] if isinstance(i, int) and 0 <= i < len(ranges)
                 }
 
         resumed_bytes = sum(ranges[i][2] - ranges[i][1] + 1 for i in done_set)

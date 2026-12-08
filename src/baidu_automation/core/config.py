@@ -167,8 +167,7 @@ class Settings(BaseSettings):
         """返回指定账户的配置副本, 并按优先级叠加账户级配置与凭据."""
         normalized = DEFAULT_ACCOUNT if account is None else normalize_account(account)
         updates: dict[str, Any] = {
-            field: self._base_snapshot.get(field, getattr(self, field))
-            for field in _OVERLAY_FIELDS
+            field: self._base_snapshot.get(field, getattr(self, field)) for field in _OVERLAY_FIELDS
         }
         updates["account"] = normalized
         clone = self.model_copy(update=updates)
