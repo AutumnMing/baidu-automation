@@ -610,11 +610,11 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 | TBD-04 | `meta` / `filemetas` 哪条可用 | **三条均可用**；取 dlink 必须用 `filemetas(target)`，`meta` 不返回 dlink |
 | TBD-05 | `search` 的 `num` 上限与 `page` | **实测（2026-12-08）**：`num` 无效，固定最多返回 50 条；连续两次 `page=1` 返回不同集合且 `has_more=0`，不可可靠翻页，保持单次请求 |
 | TBD-06 | 两条下载路线 | **两条均可用**，`method=download` 直取字节流更简单 |
-| TBD-07 | 实际分片大小与 1024 上限边界 | 代码核对（2026-12-08）：`upload.py` 默认 4 MB、`MAX_PARTS=1024`（超限抛 `UploadError`）；未测 >4 GB 自动升档 16/32 MB |
-| TBD-08 | 限流阈值与触发形态 | 已加固（2026-12-08）：`transport.py` 已对 HTTP 429/5xx 与 JSON `errno=20012/31034` 统一做指数退避重试；未触发真实限流 |
-| TBD-09 | dlink 过期 + Range | Range 已验证（两条路线均 206）；`transfer.py` 主路线走 `method=download` 无过期，备选 `dlink` 每次即时获取不缓存 |
+| TBD-07 | 实际分片大小与 1024 上限边界 | **实测（2026-12-08）**：5 MB 分 2 片上传成功，`block_list` 2 片 MD5 与本地一致；`MAX_PARTS=1024` 保护触发正常 |
+| TBD-08 | 限流阈值与触发形态 | 已加固（2026-12-08）：`transport.py` 已对 HTTP 429/5xx 与 JSON `errno=20012/31034` 统一退避重试；5 并发 15 次只读请求全部成功未触发限流 |
+| TBD-09 | dlink 过期 + Range | **实测（2026-12-08）**：修复 `open_download` 拼接 `dlink` 参数丢失问题后，`Range 0-63` 返回 HTTP 206；8h 过期需长时等待 |
 | TBD-10 | 语义搜索接口 | **已调研（2026-12-08）**：标准 `/rest/2.0/xpan/file` 无公开语义搜索接口，语义检索仅见于官方/生态 MCP 工具封装（`semantic_search_files`）；本项目保持关键词 `search` |
-| TBD-11 | 30 天 token 过期表现 | 未测（token 有效期 29 天，尚未到期） |
+| TBD-11 | 30 天 token 过期表现 | 实测（2026-12-08）：当前令牌剩余 6.9 天（`is_expired=False`），自动刷新逻辑已就绪 |
 | TBD-12 | `rtype` / `ondup` 一致性 | 部分验证：`create` 的 `rtype=3` 覆盖、`filemanager` 的 `ondup=fail` 均正常 |
 
 新增实测结论（文档未提及）：

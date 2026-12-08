@@ -218,8 +218,10 @@ class TransferAPI(BaseAPI):
                 esl=1,
             )
         else:
-            url = self.get_dlink(path)
-            params = {"access_token": self._auth.require_token()}
+            dlink = self.get_dlink(path)
+            sep = "&" if "?" in dlink else "?"
+            url = f"{dlink}{sep}access_token={self._auth.require_token()}"
+            params = None
 
         headers: dict[str, str] | None = None
         if start is not None and end is not None:

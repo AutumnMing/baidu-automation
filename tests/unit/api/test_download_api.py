@@ -79,6 +79,7 @@ def test_open_download_falls_back_to_dlink():
     assert calls[0].method == "POST"
     assert calls[0].url.params["method"] == "filemetas"
     assert calls[1].url.host == "d.example"
+    assert calls[1].url.params["x"] == "1"
     assert calls[1].url.params["access_token"] == "tok"
 
 
