@@ -1,7 +1,14 @@
 # Baidu Automation
 
-百度网盘自动化 CLI。底层自行实现官方开放平台 HTTP API 客户端，不依赖第三方 SDK，
-也不通过 `subprocess` 调用任何网盘 CLI。
+[![CI](https://github.com/AutumnMing/baidu-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/AutumnMing/baidu-automation/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/AutumnMing/baidu-automation?display_name=tag)](https://github.com/AutumnMing/baidu-automation/releases)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+百度网盘自动化 CLI、Python SDK、本地 HTTP 服务与 MCP 工具集。底层自行实现官方开放平台 HTTP API 客户端，不依赖第三方 SDK，也不通过 `subprocess` 调用任何网盘 CLI。
+
+- **核心特性**：设备码/授权码登录、多账户隔离与切换、三阶段分片上传与秒传、流式 Range 断点续传下载、文件与分享管理、SQLite 任务队列与并发控制、7-Zip 本地批量压缩、统一 `--json-version 2` 输出、HTTP 服务（`bd serve`）与 MCP stdio 服务（`bd mcp`）。
+- **相关文档**：[更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [开源协议](LICENSE)
 
 ## 开发进度
 
@@ -30,12 +37,34 @@
 
 ## 安装
 
+### 方式一：从 GitHub Releases 或源码安装（推荐用户）
+
+1. 前往 [GitHub Releases](https://github.com/AutumnMing/baidu-automation/releases) 下载最新 `.whl` 包安装，或直接通过 Git 安装：
+
 ```bash
+pip install "git+https://github.com/AutumnMing/baidu-automation.git"
+```
+
+如需启用本地 HTTP 服务或 MCP 服务，可追加可选依赖：
+
+```bash
+pip install "baidu-automation[server,mcp] @ git+https://github.com/AutumnMing/baidu-automation.git"
+```
+
+### 方式二：本地开发安装
+
+```bash
+git clone https://github.com/AutumnMing/baidu-automation.git
+cd baidu-automation
 python -m venv .venv
 ```
 
 ```bash
-.venv/Scripts/python.exe -m pip install -e ".[dev]"
+# Windows
+.venv/Scripts/python.exe -m pip install -e ".[dev,server,mcp]"
+
+# Linux / macOS
+.venv/bin/python -m pip install -e ".[dev,server,mcp]"
 ```
 
 ## 配置
@@ -502,3 +531,10 @@ bd version
   - [docs/plans/roadmap.md](docs/plans/roadmap.md)：上传优化、账户增强、边界验证与平台支持的任务清单
   - [docs/plans/external-capabilities.md](docs/plans/external-capabilities.md)：SDK 公开 API、JSON 契约与 HTTP/MCP 阶段规划
   - [docs/plans/p4-task-plan.md](docs/plans/p4-task-plan.md)：本地批量压缩（7-Zip）的设计、风险与验收标准
+
+## 参与贡献与开源协议
+
+- 欢迎提交 Issue 与 Pull Request，贡献前请先阅读 [贡献指南（CONTRIBUTING.md）](CONTRIBUTING.md) 与 [行为准则（CODE_OF_CONDUCT.md）](CODE_OF_CONDUCT.md)。
+- 若发现安全漏洞或凭据泄露风险，请勿公开提交 Issue，请按 [安全政策（SECURITY.md）](SECURITY.md) 私密报告。
+- 版本变更历史见 [更新日志（CHANGELOG.md）](CHANGELOG.md)。
+- 本项目基于 [MIT License](LICENSE) 开源。

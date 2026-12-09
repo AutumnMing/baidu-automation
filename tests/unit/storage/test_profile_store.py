@@ -15,9 +15,9 @@ def _store(tmp_path) -> ProfileStore:
 def test_bind_and_load(tmp_path):
     store = _store(tmp_path)
 
-    meta = store.bind("work", uk=892640217, baidu_name="测测", app_name="autobp")
+    meta = store.bind("work", uk=10000001, baidu_name="测测", app_name="autobp")
 
-    assert meta.uk == 892640217
+    assert meta.uk == 10000001
     loaded = store.load("work")
     assert loaded is not None
     assert loaded.alias == "work"
@@ -150,22 +150,22 @@ def test_remove_resets_active_pointer(tmp_path):
 
 def test_bind_rejects_duplicate_uk_across_aliases(tmp_path):
     store = _store(tmp_path)
-    store.bind("default", uk=892640217, baidu_name="主号")
+    store.bind("default", uk=10000001, baidu_name="主号")
 
     with pytest.raises(ConfigError) as excinfo:
-        store.bind("work", uk=892640217, baidu_name="主号")
+        store.bind("work", uk=10000001, baidu_name="主号")
 
     assert "default" in str(excinfo.value)
 
 
 def test_bind_force_allows_duplicate_uk_across_aliases(tmp_path):
     store = _store(tmp_path)
-    store.bind("default", uk=892640217, baidu_name="主号")
+    store.bind("default", uk=10000001, baidu_name="主号")
 
-    meta = store.bind("work", uk=892640217, baidu_name="主号", force=True)
+    meta = store.bind("work", uk=10000001, baidu_name="主号", force=True)
 
-    assert meta.uk == 892640217
-    assert [m.alias for m in store.find_by_uk(892640217)] == ["default", "work"]
+    assert meta.uk == 10000001
+    assert [m.alias for m in store.find_by_uk(10000001)] == ["default", "work"]
 
 
 def test_remove_missing_account_raises(tmp_path):

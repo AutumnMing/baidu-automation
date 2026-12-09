@@ -1,0 +1,24 @@
+name: 功能建议
+description: 提出新功能想法、CLI 改进或生态集成需求
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 需求背景 / 痛点
+      description: 这个功能想解决什么实际问题或使用场景？
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望方案
+      description: 描述您期望的命令形式、SDK 接口或配置方式。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案或补充信息
+      description: 是否有其他替代做法、参考实现或相关文档链接？

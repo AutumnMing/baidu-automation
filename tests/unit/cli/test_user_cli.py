@@ -17,7 +17,7 @@ class FakeUserService:
         pass
 
     def info(self) -> UserInfo:
-        return UserInfo(baidu_name="测测", netdisk_name="netdisk", uk=892640217, vip_type=2)
+        return UserInfo(baidu_name="测测", netdisk_name="netdisk", uk=10000001, vip_type=2)
 
     def quota(self) -> Quota:
         return Quota(total=1024**4, used=512 * 1024**3, free=512 * 1024**3)
@@ -41,7 +41,7 @@ def test_info_prints_account(monkeypatch):
     result = runner.invoke(app, ["user", "info"])
     assert result.exit_code == 0
     assert "测测" in result.output
-    assert "892640217" in result.output
+    assert "10000001" in result.output
 
 
 def test_info_json(monkeypatch):
@@ -49,7 +49,7 @@ def test_info_json(monkeypatch):
     result = runner.invoke(app, ["user", "info", "--json"])
     assert result.exit_code == 0
     payload = json.loads(result.output)
-    assert payload["uk"] == 892640217
+    assert payload["uk"] == 10000001
 
 
 def test_quota_prints_sizes(monkeypatch):

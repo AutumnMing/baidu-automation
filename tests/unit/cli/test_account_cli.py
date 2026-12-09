@@ -18,7 +18,7 @@ runner = CliRunner()
 def _setup(tmp_path, monkeypatch) -> ProfileStore:
     monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
     store = ProfileStore(tmp_path)
-    store.bind("work", uk=892640217, baidu_name="工作号")
+    store.bind("work", uk=10000001, baidu_name="工作号")
     store.bind("personal", uk=123456789, baidu_name="个人号")
     TokenStore(store.profile_dir("work") / "token.dat").save(
         TokenData(access_token="a", refresh_token="r", expires_at=int(time.time()) + 10 * 86400)
@@ -34,7 +34,7 @@ def test_list_shows_accounts_and_token_state(tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert "work" in result.output
     assert "personal" in result.output
-    assert "892640217" in result.output
+    assert "10000001" in result.output
     assert "未登录" in result.output
     assert "已登录" in result.output
 

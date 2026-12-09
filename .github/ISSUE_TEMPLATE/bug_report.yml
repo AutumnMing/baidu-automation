@@ -1,0 +1,52 @@
+name: Bug 反馈
+description: 报告功能异常、命令报错或文档问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！提交前请先脱敏所有个人凭据（`BD_APP_KEY`、`BD_APP_SECRET`、`access_token`、`refresh_token` 等）。
+        如发现安全漏洞，请勿公开提交 Issue，请改用 [GitHub Security Advisories](https://github.com/AutumnMing/baidu-automation/security/advisories/new)。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么，以及您原本预期的行为。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 请给出触发问题的最小命令或代码片段。
+      placeholder: |
+        1. 执行 `bd ...`
+        2. 观察到报错 `...`
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或输出
+      description: 请粘贴脱敏后的错误输出或日志（可加上 `--json` / `--verbose` 输出）。
+      render: shell
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本与 Python 环境
+      description: 请填写 `baidu-automation` 版本及 `python --version` 输出。
+      placeholder: "例如: baidu-automation 0.2.0 / Python 3.13.2"
+    validations:
+      required: true

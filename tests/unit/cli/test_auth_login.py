@@ -69,7 +69,7 @@ class FakeUserService:
             from baidu_automation.core.exceptions import APIError
 
             raise APIError("查询失败", errno=20012)
-        return UserInfo(baidu_name="测测", uk=892640217)
+        return UserInfo(baidu_name="测测", uk=10000001)
 
 
 class FakeFileService:
@@ -134,7 +134,7 @@ def test_login_binds_account_to_profile(tmp_path, monkeypatch):
     assert result.exit_code == 0
     meta = ProfileStore(tmp_path).load("default")
     assert meta is not None
-    assert meta.uk == 892640217
+    assert meta.uk == 10000001
     assert meta.baidu_name == "测测"
 
 
@@ -159,7 +159,7 @@ def test_login_force_rebinds_account(tmp_path, monkeypatch):
     result = runner.invoke(app, ["auth", "login", "--force"])
 
     assert result.exit_code == 0
-    assert store.load("default").uk == 892640217  # type: ignore[union-attr]
+    assert store.load("default").uk == 10000001  # type: ignore[union-attr]
 
 
 def test_login_without_account_info_skips_binding(tmp_path, monkeypatch):
@@ -201,7 +201,7 @@ def test_status_remote_shows_account(monkeypatch, tmp_path):
 
     assert result.exit_code == 0
     assert "当前账号" in result.output
-    assert "892640217" in result.output
+    assert "10000001" in result.output
     assert "列表 全盘" in result.output
     assert "受限接口 全盘" in result.output
 
@@ -266,7 +266,7 @@ def test_login_accepts_subcommand_account_option(tmp_path, monkeypatch):
     assert result.exit_code == 0
     meta = ProfileStore(tmp_path).load("work")
     assert meta is not None
-    assert meta.uk == 892640217
+    assert meta.uk == 10000001
 
 
 def test_status_remote_backfills_unbound_profile(tmp_path, monkeypatch):
@@ -291,7 +291,7 @@ def test_status_remote_backfills_unbound_profile(tmp_path, monkeypatch):
     assert result.exit_code == 0
     meta = ProfileStore(tmp_path).load("work")
     assert meta is not None
-    assert meta.uk == 892640217
+    assert meta.uk == 10000001
     assert meta.baidu_name == "测测"
 
 

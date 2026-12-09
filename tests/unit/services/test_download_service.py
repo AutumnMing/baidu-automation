@@ -46,7 +46,7 @@ class FakeDownloadAdapter:
 
 
 class FakeUserAPI:
-    def __init__(self, uk: int | None = 892640217, fail: bool = False) -> None:
+    def __init__(self, uk: int | None = 10000001, fail: bool = False) -> None:
         self.uk = uk
         self.fail = fail
 
@@ -85,7 +85,7 @@ def test_download_file_resolves_name_and_dir(tmp_path):
     call = client.download.calls[0]
     assert call["local"] == tmp_path / "a.bin"
     assert call["app_id"] == "124498919"
-    assert call["user_id"] == 892640217
+    assert call["user_id"] == 10000001
     assert call["resume"] is True
 
 
@@ -175,4 +175,4 @@ def test_uinfo_transient_failure_retries_on_next_call(tmp_path):
     # 恢复后再次下载应能重新解析到 uk
     client.user.fail = False
     service.download_file("/apps/autobp/b.bin", tmp_path)
-    assert client.download.calls[1]["user_id"] == 892640217
+    assert client.download.calls[1]["user_id"] == 10000001

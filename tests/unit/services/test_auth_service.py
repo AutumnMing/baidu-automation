@@ -296,11 +296,11 @@ def test_bind_identity_clears_token_on_conflict(tmp_path):
     from baidu_automation.storage.profile_store import ProfileStore
 
     settings = Settings(user_config_dir=tmp_path, account="work")
-    ProfileStore(tmp_path).bind("default", uk=892640217, baidu_name="主号")
+    ProfileStore(tmp_path).bind("default", uk=10000001, baidu_name="主号")
     service = AuthService(settings, oauth=cast("OAuthAPI", StubOAuth()))
     service.store.save(TokenData(access_token="126.x", refresh_token="127.y"))
 
     with pytest.raises(ConfigError):
-        service.bind_identity(uk=892640217, baidu_name="主号", clear_on_conflict=True)
+        service.bind_identity(uk=10000001, baidu_name="主号", clear_on_conflict=True)
 
     assert service.store.exists() is False
