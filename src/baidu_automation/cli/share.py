@@ -6,7 +6,13 @@ from datetime import datetime
 
 import typer
 
-from baidu_automation.cli.deps import bind_json, build_client, current_settings, emit_json
+from baidu_automation.cli.deps import (
+    bind_json,
+    build_client,
+    current_settings,
+    emit_json,
+    format_bytes,
+)
 from baidu_automation.services.share_service import ShareService
 
 share_app = typer.Typer(help="网盘分享管理", no_args_is_help=True)
@@ -105,3 +111,72 @@ def cancel_cmd(
         emit_json({"cancelled": share_ids, **payload})
         return
     typer.echo(f"已取消 {len(share_ids)} 个分享")
+
+
+@share_app.command("inspect")
+def inspect_cmd(
+    ctx: typer.Context,
+    link: str = typer.Argument(..., help="分享链接、短码或包含提取码的完整分享文案"),
+    pwd: str | None = typer.Option(None, "--pwd", help="4 位提取码(覆盖文案中提取码)"),
+    dir_path: str | None = typer.Option(None, "--dir", help="浏览分享内的指定子目录"),
+    page: int = typer.Option(1, "--page", help="页码(从 1 开始)"),
+    limit: int = typer.Option(100, "--limit", "-l", help="每页条数"),
+    json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+) -> None:
+    """解析分享链接并列出其中文件."""
+    bind_json(json_out)
+    settings = current_settings(ctx)
+    with build_client(settings) as client:
+        result = ShareService(client).inspect(
+            link,
+            pwd=pwd,
+            dir_path=dir_path,
+            page=page,
+            limit=limit,
+        )
+    if json_out:
+        emit_json(result.model_dump())
+        return
+    typer.echo(f"分享: {result.title or result.surl} (share_id={result.share_id}, uk={result.uk})")
+    if not result.entries:
+        typer.echo("(空)")
+        return
+    for entry in result.entries:
+        kind = "DIR " if entry.is_dir else "FILE"
+        size = "-" if entry.is_dir else format_bytes(entry.size)
+        typer.echo(f"{kind}  {size:>10}  {entry.fs_id}  {entry.server_filename or entry.path}")
+
+
+@share_app.command("save")
+def save_cmd(
+    ctx: typer.Context,
+    link: str = typer.Argument(..., help="分享链接、短码或包含提取码的完整分享文案"),
+    dest: str | None = typer.Option(
+        None, "--dest", "-d", help="转存目标网盘目录(缺省读取 share_save_dir 配置)"
+    ),
+    pwd: str | None = typer.Option(None, "--pwd", help="4 位提取码(覆盖文案中提取码)"),
+    fs_ids: list[int] | None = typer.Option(
+        None, "--fs-id", help="仅转存指定 fs_id, 可重复传入"
+    ),
+    names: list[str] | None = typer.Option(
+        None, "--name", help="仅转存分享根目录下的指定名称条目, 可重复传入"
+    ),
+    json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+) -> None:
+    """将分享链接中的文件转存到个人网盘."""
+    bind_json(json_out)
+    settings = current_settings(ctx)
+    with build_client(settings) as client:
+        result = ShareService(client).save(
+            link,
+            dest=dest,
+            pwd=pwd,
+            fs_ids=fs_ids,
+            names=names,
+        )
+    if json_out:
+        emit_json(result.model_dump())
+        return
+    typer.echo(f"已转存 {len(result.fs_ids)} 项到: {result.dest_dir}")
+    for path in result.transferred_paths:
+        typer.echo(f"  -> {path}")

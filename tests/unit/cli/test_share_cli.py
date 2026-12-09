@@ -8,9 +8,12 @@ from typer.testing import CliRunner
 
 from baidu_automation.adapters.baidu.models import (
     FileEntry,
+    ShareBrowseResult,
     ShareCreateResult,
+    ShareFileEntry,
     ShareRecord,
     ShareRecordPage,
+    ShareTransferResult,
 )
 from baidu_automation.cli.app import app
 from baidu_automation.core.config import Settings
@@ -65,6 +68,40 @@ class FakeClient:
         self.cancelled.append(share_ids)
         return {"errno": 0}
 
+    def create_dir(self, path: str, *, rtype: int = 0) -> dict:
+        return {"errno": 0, "path": path}
+
+    def verify(self, surl: str, pwd: str) -> str:
+        return "rk"
+
+    def list_shared(
+        self, surl: str, *, randsk: str = "", dir_path: str | None = None, page: int = 1, num: int = 100
+    ) -> ShareBrowseResult:
+        return ShareBrowseResult(
+            share_id=555,
+            uk=666,
+            title="demo",
+            surl=surl,
+            entries=[ShareFileEntry(fs_id=101, path="/a.txt", server_filename="a.txt", size=12)],
+        )
+
+    def transfer(
+        self,
+        share_id: int,
+        from_uk: int,
+        fs_ids: list[int],
+        dest_dir: str,
+        *,
+        randsk: str = "",
+        surl: str = "",
+    ) -> ShareTransferResult:
+        return ShareTransferResult(
+            share_id=share_id,
+            dest_dir=dest_dir,
+            fs_ids=fs_ids,
+            transferred_paths=[f"{dest_dir}/a.txt"],
+        )
+
 
 def _patch(monkeypatch, tmp_path):
     settings = Settings(
@@ -114,3 +151,21 @@ def test_share_list_and_cancel(monkeypatch, tmp_path) -> None:
     assert res_ok.exit_code == 0
     assert json.loads(res_ok.stdout)["cancelled"] == [777]
     assert client.cancelled == [[777]]
+
+
+def test_share_inspect_and_save(monkeypatch, tmp_path) -> None:
+    _patch(monkeypatch, tmp_path)
+    res_inspect = runner.invoke(
+        app, ["share", "inspect", "https://pan.baidu.com/s/1mock 提取码: ab12", "--json"]
+    )
+    assert res_inspect.exit_code == 0
+    assert json.loads(res_inspect.stdout)["share_id"] == 555
+
+    res_save = runner.invoke(
+        app,
+        ["share", "save", "https://pan.baidu.com/s/1mock 提取码: ab12", "--dest", "share_1", "--json"],
+    )
+    assert res_save.exit_code == 0
+    data = json.loads(res_save.stdout)
+    assert data["dest_dir"] == "/apps/demo/share_1"
+    assert data["fs_ids"] == [101]

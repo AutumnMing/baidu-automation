@@ -132,3 +132,56 @@ class ShareRecordPage(BaseModel):
     count: int = 0
     nextpage: int = 0
     records: list[ShareRecord] = Field(default_factory=list)
+
+
+class ParsedShareLink(BaseModel):
+    """从分享文案或 URL 解析出的短链与提取码."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    surl: str
+    pwd: str | None = None
+    url: str = ""
+
+
+class ShareFileEntry(BaseModel):
+    """`share/list` 返回的分享内容条目."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    fs_id: int
+    path: str = ""
+    server_filename: str = ""
+    size: int = 0
+    isdir: int = 0
+    category: int = 6
+    server_ctime: int = 0
+    server_mtime: int = 0
+
+    @property
+    def is_dir(self) -> bool:
+        return self.isdir == 1
+
+
+class ShareBrowseResult(BaseModel):
+    """`share/list` 浏览分享链接内容结果."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    share_id: int = 0
+    uk: int = 0
+    title: str = ""
+    expired_type: int = 0
+    surl: str = ""
+    entries: list[ShareFileEntry] = Field(default_factory=list)
+
+
+class ShareTransferResult(BaseModel):
+    """`share/transfer` 转存到个人网盘的结果."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    share_id: int = 0
+    dest_dir: str = ""
+    fs_ids: list[int] = Field(default_factory=list)
+    transferred_paths: list[str] = Field(default_factory=list)

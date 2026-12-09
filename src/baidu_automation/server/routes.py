@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 
 from baidu_automation.adapters.baidu.models import (
     FileEntry,
+    ShareBrowseResult,
     ShareCreateResult,
     ShareRecordPage,
+    ShareTransferResult,
     UserInfo,
 )
 from baidu_automation.core.exceptions import StorageError, TaskError
@@ -27,6 +29,8 @@ from baidu_automation.server.models import (
     RenameRequest,
     ShareCancelRequest,
     ShareCreateRequest,
+    ShareInspectRequest,
+    ShareSaveRequest,
     TransferCreated,
     TransferRequest,
 )
@@ -195,6 +199,30 @@ def list_shares(
 @router.delete("/shares")
 def cancel_shares(body: ShareCancelRequest, bd: Baidu = Depends(get_baidu)) -> dict:
     return bd.share.cancel(body.share_ids)
+
+
+@router.post("/shares/inspect", response_model=ShareBrowseResult, response_model_by_alias=False)
+def inspect_share(
+    body: ShareInspectRequest, bd: Baidu = Depends(get_baidu)
+) -> ShareBrowseResult:
+    return bd.share.inspect(
+        body.link,
+        pwd=body.pwd,
+        dir_path=body.dir_path,
+        page=body.page,
+        limit=body.limit,
+    )
+
+
+@router.post("/shares/save", response_model=ShareTransferResult, response_model_by_alias=False)
+def save_share(body: ShareSaveRequest, bd: Baidu = Depends(get_baidu)) -> ShareTransferResult:
+    return bd.share.save(
+        body.link,
+        dest=body.dest,
+        pwd=body.pwd,
+        fs_ids=body.fs_ids,
+        names=body.names,
+    )
 
 
 # --- 传输与任务

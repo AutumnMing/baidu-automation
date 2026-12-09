@@ -220,8 +220,14 @@ class HttpTransport:
         except httpx.TransportError as exc:
             raise NetworkError(f"网络请求失败: {method} {url}", detail=str(exc)) from exc
 
-    def get_json(self, url: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        return self._request_json("GET", url, params=params)
+    def get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        return self._request_json("GET", url, params=params, headers=headers)
 
     def post_json(
         self,
@@ -229,8 +235,9 @@ class HttpTransport:
         *,
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        return self._request_json("POST", url, params=params, data=data)
+        return self._request_json("POST", url, params=params, data=data, headers=headers)
 
     # --- 内部
 
@@ -241,10 +248,11 @@ class HttpTransport:
         *,
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """发送 JSON 请求, 对限流业务码 (20012/31034) 做有限次退避重试."""
         for attempt in range(1, self._max_attempts + 1):
-            response = self.request(method, url, params=params, data=data)
+            response = self.request(method, url, params=params, data=data, headers=headers)
             try:
                 return self._parse_json(response)
             except APIError as exc:

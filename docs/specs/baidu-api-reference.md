@@ -657,6 +657,9 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 | 创建分享 | POST | `/rest/2.0/xpan/share?method=set` |
 | 取消分享 | POST | `/rest/2.0/xpan/share?method=cancel` |
 | 我的分享列表 | GET | `/rest/2.0/xpan/share?method=record` |
+| 提取码验证 | POST | `https://pan.baidu.com/share/verify?surl=...` |
+| 分享内容列表 | GET | `https://pan.baidu.com/share/list?shorturl=...` |
+| 转存到个人网盘 | POST | `https://pan.baidu.com/share/transfer` |
 
 ---
 
@@ -681,6 +684,23 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 - **URL**：`GET https://pan.baidu.com/rest/2.0/xpan/share?method=record&access_token=...`
 - **Query 参数**：`page`（从 1 开始）、`num`（每页条数）。
 - **实测响应**：`{"errno":0,"request_id":...,"count":10,"nextpage":0,"list":[{"shareId":...,"fsIds":[...],"channel":5,"status":9,"expiredType":1,"passwd":"...","name":"...","ctime":...,"shortlink":"..."}]}`。状态：**实测**。
+
+### 13.4 验证提取码 `share/verify`（实测补充，2026-12-09）
+
+- **URL**：`POST https://pan.baidu.com/share/verify?surl={surl_no1}`（`surl` 需去掉前导 `1`）
+- **Header / Form**：`Referer: https://pan.baidu.com/s/1{surl_no1}`，Form 传 `pwd={4位提取码}`（无需 `BDUSS` Cookie）。
+- **实测响应**：`{"errno":0,"err_msg":"","request_id":...,"randsk":"..."}`。状态：**实测**。
+
+### 13.5 浏览分享内容 `share/list`（实测补充，2026-12-09）
+
+- **URL**：`GET https://pan.baidu.com/share/list?shorturl={surl_no1}&root={1|0}&page=1&num=100&web=1`（子目录时 `root=0` 并传 `dir=...`）
+- **Header**：带提取码时传 `Cookie: BDCLND={randsk}` 与 `Referer: https://pan.baidu.com/s/1{surl_no1}`。
+- **实测响应**：`{"errno":0,"share_id":...,"uk":...,"title":"...","expired_type":...,"list":[{"fs_id":"...","server_filename":"...","isdir":"1","size":"0","path":"..."}]}`。状态：**实测**。
+
+### 13.6 转存到个人网盘 `share/transfer`（实测补充，2026-12-09）
+
+- **URL**：`POST https://pan.baidu.com/share/transfer?access_token={TOKEN}&shareid={share_id}&from={uk}`
+- **Header / Form**：带提取码时传 `Cookie: BDCLND={randsk}`、`Referer`，Form 传 `fsidlist=[...]`、`path=/目标目录`（实测无需 `BDUSS`/`bdstoken`）。状态：**实测**。
 
 ---
 

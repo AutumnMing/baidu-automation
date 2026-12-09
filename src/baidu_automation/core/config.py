@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     verify_account: bool = True
     # 下载根目录; 设置后自动追加账户子目录, 显式 --local 仍优先
     download_root: Path | None = None
+    # 分享转存默认目录; 留空时默认 /apps/{app_name}(无应用名时为 /), 相对路径锚定应用目录
+    share_save_dir: str | None = None
 
     # 本地批量压缩 (bd compress dir)
     sevenzip_path: Path | None = None
@@ -97,7 +99,7 @@ class Settings(BaseSettings):
         if self.account:
             self._apply_profile_overlay_in_place()
 
-    @field_validator("sevenzip_path", "compress_volume_size", mode="before")
+    @field_validator("sevenzip_path", "compress_volume_size", "share_save_dir", mode="before")
     @classmethod
     def _blank_to_none(cls, value: object) -> object:
         """配置文件与 .env 中的空字符串表示未设置."""
@@ -278,6 +280,25 @@ class Settings(BaseSettings):
             detail=f"允许范围 {app_dir}; 如需访问其他目录请执行 bd config set allow_arbitrary_path true (需要真实权限)",
         )
 
+    def resolve_share_save_dir(self, explicit_dest: str | None = None) -> str:
+        """解析分享转存目标网盘目录并校验路径权限.
+
+        `explicit_dest` 优先于 `share_save_dir` 配置; 两者皆空时默认落到 `/apps/{app_name}`
+        (未配置应用名时为 `/`). 相对路径会自动锚定到应用目录下.
+        """
+        candidate = explicit_dest if explicit_dest is not None else self.share_save_dir
+        raw = candidate.strip() if candidate else ""
+        if not raw:
+            resolved = self.app_dir or "/"
+        elif raw.startswith("/"):
+            resolved = "/" if raw == "/" else raw.rstrip("/")
+        else:
+            rel = raw.strip("/")
+            base = self.app_dir or ""
+            resolved = f"{base}/{rel}" if rel else (base or "/")
+        self.assert_path_allowed(resolved)
+        return resolved
+
     def to_public_dict(self) -> dict[str, Any]:
         """用于展示的配置快照, 敏感字段以 *** 代替."""
         return {
@@ -297,6 +318,7 @@ class Settings(BaseSettings):
             "profile_dir": str(self.profile_dir),
             "verify_account": self.verify_account,
             "download_root": str(self.download_root) if self.download_root else None,
+            "share_save_dir": self.share_save_dir,
             "sevenzip_path": str(self.sevenzip_path) if self.sevenzip_path else None,
             "compress_format": self.compress_format,
             "compress_level": self.compress_level,
@@ -313,6 +335,7 @@ _PROFILE_CONFIG_FIELDS = frozenset(
         "app_id",
         "allow_arbitrary_path",
         "download_root",
+        "share_save_dir",
         "auto_refresh",
         "verify_account",
         "request_timeout",

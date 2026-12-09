@@ -12,9 +12,12 @@ from fastapi.testclient import TestClient  # noqa: E402
 from pydantic import SecretStr  # noqa: E402
 
 from baidu_automation.adapters.baidu.models import (  # noqa: E402
+    ShareBrowseResult,
     ShareCreateResult,
+    ShareFileEntry,
     ShareRecord,
     ShareRecordPage,
+    ShareTransferResult,
 )
 from baidu_automation.core.config import Settings  # noqa: E402
 from baidu_automation.server import create_app  # noqa: E402
@@ -50,6 +53,20 @@ class FakeShareService:
         self.calls.append(("cancel", share_ids))
         return {"errno": 0}
 
+    def inspect(self, link, *, pwd=None, dir_path=None, page=1, limit=100):
+        self.calls.append(("inspect", link, pwd, dir_path, page, limit))
+        return ShareBrowseResult(
+            share_id=555,
+            uk=666,
+            title="demo",
+            surl="1mock",
+            entries=[ShareFileEntry(fs_id=101, server_filename="a.txt")],
+        )
+
+    def save(self, link, *, dest=None, pwd=None, fs_ids=None, names=None):
+        self.calls.append(("save", link, dest, pwd, fs_ids, names))
+        return ShareTransferResult(share_id=555, dest_dir=dest or "/apps/demo", fs_ids=[101])
+
 
 def _client(tmp_path):
     share = FakeShareService()
@@ -82,3 +99,19 @@ def test_share_http_endpoints(tmp_path) -> None:
     assert res_cancel.status_code == 200
     assert res_cancel.json()["errno"] == 0
     assert share.calls[-1] == ("cancel", [888])
+
+    res_inspect = client.post(
+        "/shares/inspect",
+        headers=AUTH,
+        json={"link": "https://pan.baidu.com/s/1mock", "pwd": "ab12"},
+    )
+    assert res_inspect.status_code == 200
+    assert res_inspect.json()["share_id"] == 555
+
+    res_save = client.post(
+        "/shares/save",
+        headers=AUTH,
+        json={"link": "https://pan.baidu.com/s/1mock", "dest": "/apps/demo/share_saved"},
+    )
+    assert res_save.status_code == 200
+    assert res_save.json()["dest_dir"] == "/apps/demo/share_saved"

@@ -190,6 +190,46 @@ def cancel_share(
         return bd.share.cancel(share_ids)
 
 
+@server.tool()
+def inspect_share(
+    link: str,
+    pwd: str = "",
+    dir_path: str = "",
+    page: int = 1,
+    limit: int = 100,
+    account: str = "",
+) -> dict:
+    """解析分享链接(支持完整文案/URL/短码)并浏览其中的文件列表."""
+    with _open(account or None) as bd:
+        return bd.share.inspect(
+            link,
+            pwd=pwd or None,
+            dir_path=dir_path or None,
+            page=page,
+            limit=limit,
+        ).model_dump()
+
+
+@server.tool()
+def save_share(
+    link: str,
+    dest: str = "",
+    pwd: str = "",
+    fs_ids: list[int] | None = None,
+    names: list[str] | None = None,
+    account: str = "",
+) -> dict:
+    """将分享链接中的文件转存到个人网盘(dest 缺省读取 share_save_dir 配置)."""
+    with _open(account or None) as bd:
+        return bd.share.save(
+            link,
+            dest=dest or None,
+            pwd=pwd or None,
+            fs_ids=fs_ids,
+            names=names,
+        ).model_dump()
+
+
 # --- 传输
 
 

@@ -43,6 +43,22 @@ class ShareCancelRequest(BaseModel):
     share_ids: list[int]
 
 
+class ShareInspectRequest(BaseModel):
+    link: str
+    pwd: str | None = None
+    dir_path: str | None = None
+    page: int = 1
+    limit: int = 100
+
+
+class ShareSaveRequest(BaseModel):
+    link: str
+    dest: str | None = None
+    pwd: str | None = None
+    fs_ids: list[int] | None = None
+    names: list[str] | None = None
+
+
 class TransferRequest(BaseModel):
     """上传或下载任务.
 

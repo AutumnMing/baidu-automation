@@ -8,9 +8,12 @@ pytest.importorskip("mcp")
 
 from baidu_automation import mcp_server  # noqa: E402
 from baidu_automation.adapters.baidu.models import (  # noqa: E402
+    ShareBrowseResult,
     ShareCreateResult,
+    ShareFileEntry,
     ShareRecord,
     ShareRecordPage,
+    ShareTransferResult,
 )
 
 
@@ -40,6 +43,20 @@ class FakeShareService:
     def cancel(self, share_ids):
         self.calls.append(("cancel", share_ids))
         return {"errno": 0}
+
+    def inspect(self, link, *, pwd=None, dir_path=None, page=1, limit=100):
+        self.calls.append(("inspect", link, pwd, dir_path, page, limit))
+        return ShareBrowseResult(
+            share_id=555,
+            uk=666,
+            title="demo",
+            surl="1mock",
+            entries=[ShareFileEntry(fs_id=101, server_filename="a.txt")],
+        )
+
+    def save(self, link, *, dest=None, pwd=None, fs_ids=None, names=None):
+        self.calls.append(("save", link, dest, pwd, fs_ids, names))
+        return ShareTransferResult(share_id=555, dest_dir=dest or "/apps/demo", fs_ids=[101])
 
 
 class FakeBaidu:
@@ -71,3 +88,9 @@ def test_mcp_share_tools(monkeypatch) -> None:
     cancelled = mcp_server.cancel_share([999], confirm=True)
     assert cancelled == {"errno": 0}
     assert ("cancel", [999]) in share.calls
+
+    inspected = mcp_server.inspect_share("https://pan.baidu.com/s/1mock", pwd="ab12")
+    assert inspected["share_id"] == 555
+
+    saved = mcp_server.save_share("https://pan.baidu.com/s/1mock", dest="share_saved")
+    assert saved["dest_dir"] == "share_saved"

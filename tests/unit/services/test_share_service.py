@@ -9,12 +9,15 @@ import pytest
 
 from baidu_automation.adapters.baidu.models import (
     FileEntry,
+    ShareBrowseResult,
     ShareCreateResult,
+    ShareFileEntry,
     ShareRecord,
     ShareRecordPage,
+    ShareTransferResult,
 )
 from baidu_automation.core.config import Settings
-from baidu_automation.core.exceptions import APIError
+from baidu_automation.core.exceptions import APIError, ConfigError
 from baidu_automation.services.share_service import ShareService
 
 
@@ -22,6 +25,7 @@ class FakeFilesAPI:
     def __init__(self, mapping: dict[str, int]) -> None:
         self.mapping = mapping
         self.batches: list[list[str]] = []
+        self.created_dirs: list[str] = []
 
     def filemetas(self, paths: list[str], **kwargs) -> list[FileEntry]:
         self.batches.append(list(paths))
@@ -31,12 +35,22 @@ class FakeFilesAPI:
             if p in self.mapping
         ]
 
+    def create_dir(self, path: str, *, rtype: int = 0) -> dict:
+        self.created_dirs.append(path)
+        return {"errno": 0, "path": path}
+
 
 class FakeShareAPI:
     def __init__(self) -> None:
         self.created: list[tuple[list[int], int, str]] = []
         self.cancelled: list[list[int]] = []
         self.pages: dict[int, ShareRecordPage] = {}
+        self.verified: list[tuple[str, str]] = []
+        self.transferred: list[tuple[int, int, list[int], str]] = []
+        self.browse_entries = [
+            ShareFileEntry(fs_id=101, path="/a.txt", server_filename="a.txt", size=10),
+            ShareFileEntry(fs_id=102, path="/b.txt", server_filename="b.txt", size=20),
+        ]
 
     def create(self, fid_list: list[int], *, period: int = 7, pwd: str = "") -> ShareCreateResult:
         self.created.append((fid_list, period, pwd))
@@ -55,6 +69,34 @@ class FakeShareAPI:
 
     def record(self, *, page: int = 1, num: int = 20) -> ShareRecordPage:
         return self.pages.get(page, ShareRecordPage(count=0, nextpage=0, records=[]))
+
+    def verify(self, surl: str, pwd: str) -> str:
+        self.verified.append((surl, pwd))
+        return "rk123"
+
+    def list_shared(
+        self, surl: str, *, randsk: str = "", dir_path: str | None = None, page: int = 1, num: int = 100
+    ) -> ShareBrowseResult:
+        return ShareBrowseResult(
+            share_id=555,
+            uk=666,
+            title="demo",
+            surl=surl,
+            entries=self.browse_entries,
+        )
+
+    def transfer(
+        self,
+        share_id: int,
+        from_uk: int,
+        fs_ids: list[int],
+        dest_dir: str,
+        *,
+        randsk: str = "",
+        surl: str = "",
+    ) -> ShareTransferResult:
+        self.transferred.append((share_id, from_uk, fs_ids, dest_dir))
+        return ShareTransferResult(share_id=share_id, dest_dir=dest_dir, fs_ids=fs_ids)
 
 
 def _make_service(tmp_path: Path, mapping: dict[str, int] | None = None):
@@ -119,3 +161,42 @@ def test_cancel_deduplicates_share_ids(tmp_path: Path) -> None:
     assert share_api.cancelled == [[100, 200]]
     with pytest.raises(ValueError):
         svc.cancel([])
+
+
+def test_parse_link_variants() -> None:
+    p1 = ShareService.parse_link("链接: https://pan.baidu.com/s/1abcDEF 提取码: xy12")
+    assert p1.surl == "1abcDEF"
+    assert p1.pwd == "xy12"
+
+    p2 = ShareService.parse_link("https://pan.baidu.com/s/1abcDEF?pwd=ab99", pwd="zz00")
+    assert p2.pwd == "zz00"
+
+    p3 = ShareService.parse_link("1bareShortCode")
+    assert p3.surl == "1bareShortCode"
+    assert p3.pwd is None
+
+
+def test_inspect_and_save_with_configurable_share_save_dir(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        app_name="demo",
+        allow_arbitrary_path=False,
+        share_save_dir="share_saved",
+        user_config_dir=tmp_path,
+    )
+    files_api = FakeFilesAPI({})
+    share_api = FakeShareAPI()
+    client = SimpleNamespace(settings=settings, files=files_api, share=share_api)
+    svc = ShareService(client)  # type: ignore[arg-type]
+
+    browse = svc.inspect("https://pan.baidu.com/s/1mock 提取码: ab12")
+    assert browse.share_id == 555
+    assert share_api.verified == [("1mock", "ab12")]
+
+    res = svc.save("https://pan.baidu.com/s/1mock 提取码: ab12", names=["b.txt"])
+    assert res.dest_dir == "/apps/demo/share_saved"
+    assert files_api.created_dirs == ["/apps/demo/share_saved"]
+    assert share_api.transferred == [(555, 666, [102], "/apps/demo/share_saved")]
+
+    with pytest.raises(ConfigError):
+        svc.save("https://pan.baidu.com/s/1mock", dest="/outside")

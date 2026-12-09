@@ -32,3 +32,8 @@ compress_format = "7z"
 compress_level = 5
 # 默认分卷大小, 例如 "500m"; 留空表示不分卷
 compress_volume_size = ""
+
+# 分享转存默认目标目录 (bd share save)
+# 留空默认转存到 /apps/{app_name} (未配置应用名时为 /);
+# 填相对路径(如 "share_saved")则锚定到 /apps/{app_name}/share_saved; 填绝对路径需符合权限边界
+share_save_dir = ""

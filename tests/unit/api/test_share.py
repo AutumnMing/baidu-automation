@@ -132,3 +132,62 @@ def test_share_api_validation_and_error_handling() -> None:
         api.record(num=0)
     with pytest.raises(APIError):
         api.create([123])
+
+
+def test_verify_list_shared_and_transfer() -> None:
+    calls: list[tuple[str, str, dict[str, str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path, dict(request.headers)))
+        if request.url.path == "/share/verify":
+            assert request.url.params.get("surl") == "abcXYZ"
+            return httpx.Response(200, json={"errno": 0, "randsk": "rk%3D1"})
+        if request.url.path == "/share/list":
+            assert request.url.params.get("shorturl") == "abcXYZ"
+            assert request.url.params.get("root") == "0"
+            assert request.url.params.get("dir") == "/sub"
+            assert request.headers.get("Cookie") == "BDCLND=rk%3D1"
+            return httpx.Response(
+                200,
+                json={
+                    "errno": 0,
+                    "share_id": 555,
+                    "uk": 666,
+                    "title": "demo",
+                    "expired_type": 7,
+                    "list": [
+                        {
+                            "fs_id": "1001",
+                            "path": "/sub/a.txt",
+                            "server_filename": "a.txt",
+                            "size": "42",
+                            "isdir": "0",
+                        }
+                    ],
+                },
+            )
+        if request.url.path == "/share/transfer":
+            assert request.url.params.get("shareid") == "555"
+            assert request.url.params.get("from") == "666"
+            assert request.headers.get("Cookie") == "BDCLND=rk%3D1"
+            form = parse_qs(request.content.decode())
+            assert json.loads(form["fsidlist"][0]) == [1001]
+            assert form["path"] == ["/apps/demo/share_saved"]
+            return httpx.Response(
+                200,
+                json={"errno": 0, "extra": {"list": [{"from": "/sub/a.txt", "to": "/apps/demo/share_saved/a.txt"}]}},
+            )
+        raise AssertionError(f"unexpected path: {request.url.path}")
+
+    api = _make_api(handler)
+    randsk = api.verify("1abcXYZ", "ab12")
+    assert randsk == "rk%3D1"
+
+    browse = api.list_shared("1abcXYZ", randsk=randsk, dir_path="/sub")
+    assert browse.share_id == 555
+    assert browse.uk == 666
+    assert browse.entries[0].fs_id == 1001
+
+    transfer = api.transfer(555, 666, [1001], "/apps/demo/share_saved", randsk=randsk, surl="1abcXYZ")
+    assert transfer.dest_dir == "/apps/demo/share_saved"
+    assert transfer.transferred_paths == ["/apps/demo/share_saved/a.txt"]

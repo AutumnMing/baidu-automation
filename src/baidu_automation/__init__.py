@@ -8,10 +8,14 @@ from __future__ import annotations
 from baidu_automation.adapters.baidu.download import DownloadResult
 from baidu_automation.adapters.baidu.models import (
     FileEntry,
+    ParsedShareLink,
     Quota,
+    ShareBrowseResult,
     ShareCreateResult,
+    ShareFileEntry,
     ShareRecord,
     ShareRecordPage,
+    ShareTransferResult,
     UserInfo,
 )
 from baidu_automation.adapters.baidu.progress import DownloadProgress, UploadProgress
@@ -51,10 +55,14 @@ __all__ = [
     "DownloadResult",
     "FileEntry",
     "ListResult",
+    "ParsedShareLink",
     "Quota",
+    "ShareBrowseResult",
     "ShareCreateResult",
+    "ShareFileEntry",
     "ShareRecord",
     "ShareRecordPage",
+    "ShareTransferResult",
     "Task",
     "TaskStatus",
     "TaskType",
