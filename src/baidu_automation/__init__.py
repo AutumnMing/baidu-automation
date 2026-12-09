@@ -6,7 +6,14 @@
 from __future__ import annotations
 
 from baidu_automation.adapters.baidu.download import DownloadResult
-from baidu_automation.adapters.baidu.models import FileEntry, Quota, UserInfo
+from baidu_automation.adapters.baidu.models import (
+    FileEntry,
+    Quota,
+    ShareCreateResult,
+    ShareRecord,
+    ShareRecordPage,
+    UserInfo,
+)
 from baidu_automation.adapters.baidu.progress import DownloadProgress, UploadProgress
 from baidu_automation.adapters.baidu.upload import UploadResult
 from baidu_automation.core.config import Settings
@@ -45,6 +52,9 @@ __all__ = [
     "FileEntry",
     "ListResult",
     "Quota",
+    "ShareCreateResult",
+    "ShareRecord",
+    "ShareRecordPage",
     "Task",
     "TaskStatus",
     "TaskType",

@@ -14,6 +14,7 @@ from baidu_automation.core.constants import DEVICE_POLL_MIN_INTERVAL
 from baidu_automation.core.exceptions import APIError, AuthenticationError, ConfigError
 from baidu_automation.core.lock import FileLock
 from baidu_automation.core.logging import get_logger
+from baidu_automation.services.path_permission import clear_cache
 from baidu_automation.storage.profile_store import ProfileMeta, ProfileStore
 from baidu_automation.storage.token_store import TokenData, TokenStore
 
@@ -79,7 +80,7 @@ class AuthService:
                 device_code=device.device_code,
             )
             if token is not None:
-                return self._persist(token)
+                return self._persist_login(token)
 
         raise AuthenticationError("设备码已过期, 请重新执行 bd auth login")
 
@@ -92,7 +93,7 @@ class AuthService:
             code=code,
             redirect_uri=redirect_uri,
         )
-        return self._persist(token)
+        return self._persist_login(token)
 
     # --- 令牌
 
@@ -176,8 +177,15 @@ class AuthService:
             expired=bool(data.expires_at) and data.expires_at <= now,
         )
 
+    def _persist_login(self, token: TokenResponse) -> TokenData:
+        """登录成功落盘; 账号可能变了, 同时清空路径权限缓存."""
+        data = self._persist(token)
+        clear_cache(self.settings.profile_dir)
+        return data
+
     def logout(self) -> None:
         self.store.clear()
+        clear_cache(self.settings.profile_dir)
 
     def bind_identity(
         self,

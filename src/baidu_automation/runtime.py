@@ -13,6 +13,7 @@ from baidu_automation.adapters.baidu.client import BaiduClient
 from baidu_automation.core.config import Settings
 from baidu_automation.core.exceptions import AuthenticationError, BaiduAutomationError
 from baidu_automation.services.auth_service import AuthService
+from baidu_automation.services.path_permission import enforce_path_permission
 from baidu_automation.services.user_service import UserService
 from baidu_automation.storage.profile_store import ProfileStore
 from baidu_automation.storage.task_store import TaskStore
@@ -75,6 +76,8 @@ def build_client(settings: Settings, *, verify: bool | None = None) -> BaiduClie
         except BaiduAutomationError:
             client.close()
             raise
+    # allow_arbitrary_path=True 只是声明, 无真实权限时在此降级为 False
+    enforce_path_permission(client, settings)
     return client
 
 

@@ -59,7 +59,7 @@ class FakeUploadAdapter:
 
 class FakeClient:
     def __init__(self, app_name: str | None = "autobp", vip_type: int = 2) -> None:
-        self.settings = Settings(app_name=app_name)
+        self.settings = Settings(app_name=app_name, allow_arbitrary_path=True)
         self.user = FakeUserAPI(vip_type)
         self.upload = FakeUploadAdapter()
         self.files = FakeFilesAPI()

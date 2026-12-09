@@ -141,6 +141,55 @@ def delete_files(paths: list[str], confirm: bool = False, account: str = "") -> 
         return bd.files.delete(paths)
 
 
+# --- 分享
+
+
+@server.tool()
+def create_share(
+    paths: list[str] | None = None,
+    fs_ids: list[int] | None = None,
+    period: int = 7,
+    pwd: str = "",
+    account: str = "",
+) -> dict:
+    """创建私密分享链接(默认 7 天有效, 未传 pwd 时自动生成 4 位提取码)."""
+    with _open(account or None) as bd:
+        return bd.share.create(
+            paths,
+            fs_ids=fs_ids,
+            period=period,
+            pwd=pwd or None,
+        ).model_dump()
+
+
+@server.tool()
+def list_shares(
+    page: int = 1,
+    limit: int = 20,
+    fetch_all: bool = False,
+    account: str = "",
+) -> dict:
+    """查询我的分享列表."""
+    with _open(account or None) as bd:
+        return bd.share.list_shares(page=page, limit=limit, fetch_all=fetch_all).model_dump()
+
+
+@server.tool()
+def cancel_share(
+    share_ids: list[int],
+    confirm: bool = False,
+    account: str = "",
+) -> dict:
+    """取消一个或多个分享链接.
+
+    破坏性操作: 必须显式传 confirm=true, 否则拒绝执行.
+    """
+    if not confirm:
+        raise ValueError("取消分享需要显式传 confirm=true")
+    with _open(account or None) as bd:
+        return bd.share.cancel(share_ids)
+
+
 # --- 传输
 
 

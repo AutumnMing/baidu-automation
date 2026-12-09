@@ -14,14 +14,14 @@ class FakeFilesAPI:
     def __init__(
         self,
         *,
-        missing_app_dir: bool = False,
+        root_denied_errno: int | None = None,
         probe_error: APIError | None = None,
         list_error: APIError | None = None,
         filemetas_error: APIError | None = None,
         listall_error: APIError | None = None,
         tree: dict[str, list[FileEntry]] | None = None,
     ) -> None:
-        self.missing_app_dir = missing_app_dir
+        self.root_denied_errno = root_denied_errno
         self.probe_error = probe_error
         self.list_error = list_error
         self.filemetas_error = filemetas_error
@@ -37,8 +37,8 @@ class FakeFilesAPI:
 
     def list_dir(self, path, **kwargs):
         self.calls.append(("list_dir", path))
-        if self.missing_app_dir and path == "/apps/demo":
-            raise APIError("接口返回错误码 -9", errno=-9)
+        if self.root_denied_errno is not None and path == "/":
+            raise APIError("路径超范围", errno=self.root_denied_errno)
         if self.list_error is not None:
             raise self.list_error
         if self.tree:
@@ -91,7 +91,7 @@ def make_service(
     *,
     app_name="demo",
     allow_arbitrary=False,
-    missing_app_dir=False,
+    root_denied_errno=None,
     probe_error=None,
     list_error=None,
     filemetas_error=None,
@@ -100,7 +100,7 @@ def make_service(
 ):
     settings = Settings(app_name=app_name, allow_arbitrary_path=allow_arbitrary)
     files = FakeFilesAPI(
-        missing_app_dir=missing_app_dir,
+        root_denied_errno=root_denied_errno,
         probe_error=probe_error,
         list_error=list_error,
         filemetas_error=filemetas_error,
@@ -151,15 +151,15 @@ def test_list_tree_keeps_files_when_not_dirs_only():
     assert "/other/x.txt" not in paths
 
 
-def test_list_tree_falls_back_to_root_when_app_dir_missing():
-    tree = {"/": [FileEntry(fs_id=1, path="/x", server_filename="x")]}
-    service, files = make_service(app_name="demo", missing_app_dir=True, tree=tree)
+def test_list_tree_falls_back_to_app_dir_when_root_denied():
+    tree = {"/apps/demo": [FileEntry(fs_id=1, path="/apps/demo/x", server_filename="x")]}
+    service, files = make_service(app_name="demo", root_denied_errno=20020, tree=tree)
 
     result = service.list_tree(order="name", desc=False)
 
-    assert result.fell_back_to_root is True
-    assert [entry.path for entry in result.entries] == ["/x"]
-    assert [call[1] for call in files.calls] == ["/apps/demo", "/"]
+    assert result.fell_back_to_app_dir is True
+    assert [entry.path for entry in result.entries] == ["/apps/demo/x"]
+    assert [call[1] for call in files.calls] == ["/", "/apps/demo"]
 
 
 def test_probe_scope_reports_full_access():
@@ -200,25 +200,32 @@ def test_probe_scope_reports_unknown_on_other_error():
     assert service.probe_scope().restricted_scope is PathScope.UNKNOWN
 
 
-def test_default_dir_uses_app_dir():
+def test_default_dir_uses_root():
     service, _ = make_service()
-    assert service.default_dir() == "/apps/demo"
+    assert service.default_dir() == "/"
 
 
-def test_list_dir_defaults_to_app_dir():
-    service, files = make_service()
+def test_list_dir_defaults_to_root_even_with_app_dir():
+    service, files = make_service(app_name="demo", allow_arbitrary=False)
     result = service.list_dir()
-    assert files.calls[0] == ("list_dir", "/apps/demo")
-    assert result.fell_back_to_root is False
+    assert files.calls[0] == ("list_dir", "/")
+    assert result.fell_back_to_app_dir is False
 
 
-def test_list_dir_falls_back_to_root_when_app_dir_missing():
-    service, files = make_service(missing_app_dir=True)
+@pytest.mark.parametrize("errno", [20020, 31064])
+def test_list_dir_falls_back_to_app_dir_when_root_denied(errno):
+    service, files = make_service(root_denied_errno=errno)
 
     result = service.list_dir()
 
-    assert result.fell_back_to_root is True
-    assert files.calls[-1] == ("list_dir", "/")
+    assert result.fell_back_to_app_dir is True
+    assert files.calls == [("list_dir", "/"), ("list_dir", "/apps/demo")]
+
+
+def test_list_dir_explicit_root_still_blocked_by_path_guard():
+    service, _ = make_service(app_name="demo", allow_arbitrary=False)
+    with pytest.raises(ConfigError):
+        service.list_dir("/")
 
 
 def test_path_guard_rejects_outside_app_dir():

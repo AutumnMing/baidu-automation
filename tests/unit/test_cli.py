@@ -94,3 +94,52 @@ def test_log_file_is_created_per_account(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert (tmp_path / "logs" / "work" / "bd.log").exists()
+
+
+def _fake_client_cm(files):
+    from types import SimpleNamespace
+
+    class _CM(SimpleNamespace):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    return _CM(files=files)
+
+
+def test_config_set_true_granted(monkeypatch, tmp_path):
+    from tests.unit.services.test_path_permission import FakeFiles
+
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "baidu_automation.runtime.build_client", lambda *_a, **_k: _fake_client_cm(FakeFiles())
+    )
+    result = runner.invoke(app, ["config", "set", "allow_arbitrary_path", "true"])
+    assert result.exit_code == 0
+    written = (tmp_path / "profiles" / "default" / "config.toml").read_text(encoding="utf-8")
+    assert "allow_arbitrary_path = true" in written
+
+
+def test_config_set_true_denied_writes_false(monkeypatch, tmp_path):
+    from baidu_automation.core.enums import ErrorCode
+    from baidu_automation.core.exceptions import APIError
+    from tests.unit.services.test_path_permission import FakeFiles
+
+    monkeypatch.setenv("BD_USER_CONFIG_DIR", str(tmp_path))
+    files = FakeFiles(list_error=APIError("x", errno=ErrorCode.PATH_OUT_OF_SCOPE))
+    monkeypatch.setattr(
+        "baidu_automation.runtime.build_client", lambda *_a, **_k: _fake_client_cm(files)
+    )
+    result = runner.invoke(app, ["config", "set", "allow_arbitrary_path", "true"])
+    assert result.exit_code == 1
+    written = (tmp_path / "profiles" / "default" / "config.toml").read_text(encoding="utf-8")
+    assert "allow_arbitrary_path = false" in written
+
+
+def test_config_set_rejects_unknown_key():
+    from baidu_automation.core.exceptions import ConfigError
+
+    result = runner.invoke(app, ["config", "set", "log_level", "DEBUG"])
+    assert isinstance(result.exception, ConfigError)

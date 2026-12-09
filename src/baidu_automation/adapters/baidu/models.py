@@ -84,3 +84,51 @@ class FileEntry(BaseModel):
     @property
     def is_dir(self) -> bool:
         return self.isdir == 1
+
+
+class ShareCreateResult(BaseModel):
+    """`xpan/share?method=set` 创建分享响应."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    share_id: int = Field(alias="shareid")
+    link: str = ""
+    shorturl: str = ""
+    ctime: int = 0
+    expired_type: int = Field(default=0, alias="expiredType")
+    pwd: str = ""
+    premis: bool = False
+
+
+class ShareRecord(BaseModel):
+    """`xpan/share?method=record` 分享列表条目."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    share_id: int = Field(alias="shareId")
+    fs_ids: list[int] = Field(default_factory=list, alias="fsIds")
+    shortlink: str = ""
+    shorturl: str = ""
+    passwd: str = ""
+    expired_type: int = Field(default=0, alias="expiredType")
+    status: int = 0
+    ctime: int = 0
+    typical_path: str = Field(default="", alias="typicalPath")
+    view_count: int = Field(default=0, alias="vCnt")
+    download_count: int = Field(default=0, alias="dCnt")
+    transfer_count: int = Field(default=0, alias="tCnt")
+
+    @property
+    def is_active(self) -> bool:
+        """status 为 0 表示分享处于有效状态."""
+        return self.status == 0
+
+
+class ShareRecordPage(BaseModel):
+    """`xpan/share?method=record` 分页结果."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    count: int = 0
+    nextpage: int = 0
+    records: list[ShareRecord] = Field(default_factory=list)

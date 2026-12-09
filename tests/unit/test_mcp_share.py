@@ -1,0 +1,73 @@
+"""MCP 分享工具测试."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from baidu_automation import mcp_server  # noqa: E402
+from baidu_automation.adapters.baidu.models import (  # noqa: E402
+    ShareCreateResult,
+    ShareRecord,
+    ShareRecordPage,
+)
+
+
+class FakeShareService:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def create(self, paths=None, *, fs_ids=None, period=7, pwd=None):
+        self.calls.append(("create", paths, fs_ids, period, pwd))
+        return ShareCreateResult(
+            shareid=999,
+            link="https://pan.baidu.com/s/1mcp",
+            shorturl="https://pan.baidu.com/s/1mcp",
+            ctime=1700000000,
+            expiredType=period,
+            pwd=pwd or "ab12",
+        )
+
+    def list_shares(self, *, page=1, limit=20, fetch_all=False):
+        self.calls.append(("list", page, limit, fetch_all))
+        return ShareRecordPage(
+            count=1,
+            nextpage=0,
+            records=[ShareRecord(shareId=999, status=0, passwd="ab12")],
+        )
+
+    def cancel(self, share_ids):
+        self.calls.append(("cancel", share_ids))
+        return {"errno": 0}
+
+
+class FakeBaidu:
+    def __init__(self, share: FakeShareService) -> None:
+        self.share = share
+
+    def __enter__(self) -> FakeBaidu:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def test_mcp_share_tools(monkeypatch) -> None:
+    share = FakeShareService()
+    monkeypatch.setattr(mcp_server, "_open", lambda account: FakeBaidu(share))
+
+    created = mcp_server.create_share(paths=["/apps/demo/a.txt"], period=7, pwd="ab12")
+    assert created["share_id"] == 999
+
+    listed = mcp_server.list_shares(page=1, limit=10, fetch_all=True)
+    assert listed["count"] == 1
+    assert listed["records"][0]["share_id"] == 999
+
+    with pytest.raises(ValueError, match="confirm=true"):
+        mcp_server.cancel_share([999])
+    assert ("cancel", [999]) not in share.calls
+
+    cancelled = mcp_server.cancel_share([999], confirm=True)
+    assert cancelled == {"errno": 0}
+    assert ("cancel", [999]) in share.calls

@@ -570,12 +570,13 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 | 文件列表 / 递归列表 / 搜索 / 元信息 | ✅ 有官方接口 |
 | 创建目录 / 重命名 / 移动 / 复制 / 删除 | ✅ 有官方接口 |
 | 上传（分片 + 单步） | ✅ 有官方接口，需上传权限 |
-| 下载（dlink + Range 断点） | ✅ 有官方接口，dlink 有效期 8 小时 |
+| 下载 | `filemetas` + dlink / 源接口 `download` | ✅ 有官方接口，dlink 有效期 8 小时 |
 | 授权与 token 生命周期 | ✅ 三种模式 + 目录级快速授权 |
+| 分享管理（创建 / 列表 / 取消） | ✅ 实测可用（`xpan/share`，OAuth `access_token`） |
 
 ### 9.2 关键约束（必须落到设计里）
 
-1. **目录边界**：默认只有 `/apps/{appname}`。**实测本应用 `method=list` 可读根目录**（`dir=/` 返回成功），但这**不代表所有接口都未受限**：2026-11-21 复核发现同一应用的 `listall`、`meta` 在应用目录外仍返回 `20020`，即限制按接口生效。`list`/`search` 可用于全盘浏览，递归列举应逐目录调用 `list`，不要依赖受限的 `listall`。CLI 不能把「可访问全盘」当作通用前提。
+1. **目录边界**：默认只有 `/apps/{appname}`。**实测本应用 `method=list` 可读根目录**（`dir=/` 返回成功），但这**不代表所有接口都未受限**：2026-11-21 复核发现同一应用的 `listall`、`meta` 在应用目录外仍返回 `20020`，即限制按接口生效。`list`/`search` 可用于全盘浏览，递归列举应逐目录调用 `list`，不要依赖受限的 `listall`。**2026-12-08 复测**：`bd files info`（走 `filemetas(target)`）对应用目录外的目录（`/AIGC`）和文件（`/Doc/GhosunDict5.0.2.apk`）均成功，说明「查看文件信息」在老应用上不受 `/apps/{appname}` 限制；仅 `method=meta` 这一形态在目录外会报 `20020`，取元信息应固定用 `filemetas`。CLI 不能把「可访问全盘」当作通用前提。
 2. **上传权限需单独申请**，未审核应用仅有 10 用户 / 10 次每小时。
 3. **上传必须用 pcs 域名**：单步上传实测 `https://d.pcs.baidu.com/...` 可用，`pan.baidu.com` 返回 403。
 4. **两套授权体系并存**：旧 `openapi.baidu.com/oauth/2.0/*`（scope=`basic,netdisk`）与新 `pan.baidu.com/union/oauth/*`（scope=`nd_open_read,nd_open_write`，带 `authorized_paths`）。本项目实测走的是旧体系，目前够用；两套不要混用。
@@ -653,6 +654,33 @@ GET <dlink>&access_token=... 下载（携带 User-Agent: pan.baidu.com，跟随 
 | 获取上传域名 | GET | `https://d.pcs.baidu.com/rest/2.0/pcs/file?method=locateupload` |
 | 分片上传 | POST | `https://{UPLOAD_HOST}/rest/2.0/pcs/superfile2?method=upload&type=tmpfile` |
 | 单步上传 | POST | `https://{UPLOAD_HOST}/rest/2.0/pcs/file?method=upload` |
+| 创建分享 | POST | `/rest/2.0/xpan/share?method=set` |
+| 取消分享 | POST | `/rest/2.0/xpan/share?method=cancel` |
+| 我的分享列表 | GET | `/rest/2.0/xpan/share?method=record` |
+
+---
+
+## 13. 分享管理（实测补充，2026-12-08）
+
+> 说明：公开版 `/union/doc/` 未列出普通应用的分享接口，以下三个接口均已用当前已审核应用（OAuth `access_token`）实测通过。Web 端 `https://pan.baidu.com/share/set` 在无绑定手机号/Cookie 场景下会返回 `errno=2`，**不得**替代 `xpan/share`。
+
+### 13.1 创建分享 `xpan/share?method=set`
+
+- **URL**：`POST https://pan.baidu.com/rest/2.0/xpan/share?method=set&access_token=...`
+- **Form 参数**：`fid_list`（`fs_id` JSON 数组字符串，如 `[186851188772293]`）、`schannel`（`4` 表示私密链接）、`channel_list`（`[]`）、`period`（有效期天数：`1` / `7` / `30` / `0` 永久）、`pwd`（4 位提取码）。
+- **实测响应**：`{"errno":0,"request_id":...,"shareid":2184666582,"link":"https://pan.baidu.com/s/...","shorturl":"https://pan.baidu.com/s/...","ctime":...,"expiredType":1,"premis":false}`。状态：**实测**。
+
+### 13.2 取消分享 `xpan/share?method=cancel`
+
+- **URL**：`POST https://pan.baidu.com/rest/2.0/xpan/share?method=cancel&access_token=...`
+- **Form 参数**：`shareid_list`（`shareid` JSON 数组字符串，如 `[2184666582]`）。
+- **实测响应**：`{"errno":0,"request_id":...,"err_msg":""}`。状态：**实测**。
+
+### 13.3 查询我的分享列表 `xpan/share?method=record`
+
+- **URL**：`GET https://pan.baidu.com/rest/2.0/xpan/share?method=record&access_token=...`
+- **Query 参数**：`page`（从 1 开始）、`num`（每页条数）。
+- **实测响应**：`{"errno":0,"request_id":...,"count":10,"nextpage":0,"list":[{"shareId":...,"fsIds":[...],"channel":5,"status":9,"expiredType":1,"passwd":"...","name":"...","ctime":...,"shortlink":"..."}]}`。状态：**实测**。
 
 ---
 

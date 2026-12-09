@@ -19,7 +19,7 @@ class ListResult:
     """目录列举结果."""
 
     entries: list[FileEntry] = field(default_factory=list)
-    fell_back_to_root: bool = False
+    fell_back_to_app_dir: bool = False
 
 
 class PathScope(StrEnum):
@@ -51,7 +51,18 @@ class FileService:
         self._settings = client.settings
 
     def default_dir(self) -> str:
-        return self._settings.app_dir or "/"
+        return "/"
+
+    def _can_fallback_to_app_dir(
+        self, exc: APIError, path: str | None, current: str, fell_back: bool
+    ) -> bool:
+        return (
+            exc.errno in (ErrorCode.PATH_OUT_OF_SCOPE, ErrorCode.UPLOAD_PATH_ERROR)
+            and path is None
+            and current == "/"
+            and bool(self._settings.app_dir)
+            and not fell_back
+        )
 
     def probe_scope(self) -> ScopeProbe:
         """联网探测列表与受限接口各自可访问的目录范围.
@@ -90,10 +101,11 @@ class FileService:
         `listall` 是受限接口, 对只能访问应用目录的应用无法用于全盘递归,
         因此这里改用 `method=list` 逐层展开, 每层按 `page_size` 翻页.
         `max_depth` 相对起始目录计算, 直接子项为 1; None 表示不限制.
-        默认应用目录不存在时回落到根目录, 与 `list_dir` 一致.
+        默认未指定路径时列出根目录; 若服务端拒绝根目录且配置了应用目录则回落到应用目录, 与 `list_dir` 一致.
         """
         target = path or self.default_dir()
-        self._settings.assert_path_allowed(target)
+        if path is not None:
+            self._settings.assert_path_allowed(target)
         fell_back = False
         result: list[FileEntry] = []
         queue: deque[tuple[str, int]] = deque([(target, 1)])
@@ -102,13 +114,9 @@ class FileService:
             try:
                 entries = self._list_all_pages(current, order=order, desc=desc, page_size=page_size)
             except APIError as exc:
-                if (
-                    exc.errno == ErrorCode.FILE_NOT_FOUND
-                    and path is None
-                    and current == self._settings.app_dir
-                    and not fell_back
-                ):
-                    target = "/"
+                if self._can_fallback_to_app_dir(exc, path, current, fell_back):
+                    assert self._settings.app_dir is not None
+                    target = self._settings.app_dir
                     fell_back = True
                     result.clear()
                     queue.clear()
@@ -130,7 +138,7 @@ class FileService:
             result.sort(key=lambda item: (item.size, item.path), reverse=desc)
         else:
             result.sort(key=lambda item: item.path, reverse=desc)
-        return ListResult(result, fell_back_to_root=fell_back)
+        return ListResult(result, fell_back_to_app_dir=fell_back)
 
     def _list_all_pages(
         self, path: str, *, order: str, desc: bool, page_size: int
@@ -156,15 +164,19 @@ class FileService:
         desc: bool = True,
         limit: int = 100,
     ) -> ListResult:
-        """列出目录; 默认应用目录不存在时回落到根目录."""
+        """列出目录; 默认根目录无权访问且配置了应用目录时回落到应用目录."""
         target = path or self.default_dir()
-        self._settings.assert_path_allowed(target)
+        if path is not None:
+            self._settings.assert_path_allowed(target)
         try:
             entries = self._client.files.list_dir(target, order=order, desc=int(desc), limit=limit)
         except APIError as exc:
-            if exc.errno == -9 and target == self._settings.app_dir:
-                entries = self._client.files.list_dir("/", order=order, desc=int(desc), limit=limit)
-                return ListResult(entries, fell_back_to_root=True)
+            if self._can_fallback_to_app_dir(exc, path, target, False):
+                assert self._settings.app_dir is not None
+                entries = self._client.files.list_dir(
+                    self._settings.app_dir, order=order, desc=int(desc), limit=limit
+                )
+                return ListResult(entries, fell_back_to_app_dir=True)
             raise
         return ListResult(entries)
 

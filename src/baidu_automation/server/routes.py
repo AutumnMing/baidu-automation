@@ -6,7 +6,12 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 
-from baidu_automation.adapters.baidu.models import FileEntry, UserInfo
+from baidu_automation.adapters.baidu.models import (
+    FileEntry,
+    ShareCreateResult,
+    ShareRecordPage,
+    UserInfo,
+)
 from baidu_automation.core.exceptions import StorageError, TaskError
 from baidu_automation.sdk import Baidu
 from baidu_automation.server.auth import verify_token
@@ -20,6 +25,8 @@ from baidu_automation.server.models import (
     MkdirRequest,
     MoveRequest,
     RenameRequest,
+    ShareCancelRequest,
+    ShareCreateRequest,
     TransferCreated,
     TransferRequest,
 )
@@ -160,6 +167,34 @@ def copy(body: CopyRequest, bd: Baidu = Depends(get_baidu)) -> dict:
 @router.delete("/files")
 def delete(body: DeleteRequest, bd: Baidu = Depends(get_baidu)) -> dict:
     return bd.files.delete(body.paths)
+
+
+# --- 分享
+
+
+@router.post("/shares", response_model=ShareCreateResult, response_model_by_alias=False)
+def create_share(body: ShareCreateRequest, bd: Baidu = Depends(get_baidu)) -> ShareCreateResult:
+    return bd.share.create(
+        body.paths,
+        fs_ids=body.fs_ids,
+        period=body.period,
+        pwd=body.pwd,
+    )
+
+
+@router.get("/shares", response_model=ShareRecordPage, response_model_by_alias=False)
+def list_shares(
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=200),
+    fetch_all: bool = False,
+    bd: Baidu = Depends(get_baidu),
+) -> ShareRecordPage:
+    return bd.share.list_shares(page=page, limit=limit, fetch_all=fetch_all)
+
+
+@router.delete("/shares")
+def cancel_shares(body: ShareCancelRequest, bd: Baidu = Depends(get_baidu)) -> dict:
+    return bd.share.cancel(body.share_ids)
 
 
 # --- 传输与任务

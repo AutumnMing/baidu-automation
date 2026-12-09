@@ -31,7 +31,7 @@ def _print_entries(entries: list[FileEntry]) -> None:
 @files_app.command("list")
 def list_cmd(
     ctx: typer.Context,
-    path: str = typer.Argument(None, help="目录路径, 默认应用目录"),
+    path: str = typer.Argument(None, help="目录路径, 默认网盘根目录"),
     limit: int | None = typer.Option(
         None, "--limit", "-l", help="返回条数上限, 默认 100(递归时 1000)"
     ),
@@ -61,9 +61,9 @@ def list_cmd(
                 result.entries = [entry for entry in result.entries if entry.is_dir]
     entries = result.entries[:effective_limit]
 
-    if result.fell_back_to_root:
+    if result.fell_back_to_app_dir:
         typer.echo(
-            f"应用目录 {settings.app_dir} 尚未创建, 已改为列出网盘根目录",
+            f"无权访问根目录, 已改为列出应用目录 {settings.app_dir}",
             err=json_active(),
         )
     if json_out:

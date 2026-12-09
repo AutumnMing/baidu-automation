@@ -32,6 +32,17 @@ class DeleteRequest(BaseModel):
     paths: list[str]
 
 
+class ShareCreateRequest(BaseModel):
+    paths: list[str] | None = None
+    fs_ids: list[int] | None = None
+    period: int = 7
+    pwd: str | None = None
+
+
+class ShareCancelRequest(BaseModel):
+    share_ids: list[int]
+
+
 class TransferRequest(BaseModel):
     """上传或下载任务.
 

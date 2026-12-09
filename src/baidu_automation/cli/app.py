@@ -14,6 +14,7 @@ from baidu_automation.cli.auth import auth_app
 from baidu_automation.cli.compress import compress_app
 from baidu_automation.cli.download import download_app
 from baidu_automation.cli.files import files_app
+from baidu_automation.cli.share import share_app
 from baidu_automation.cli.task import task_app
 from baidu_automation.cli.upload import upload_app
 from baidu_automation.cli.user import user_app
@@ -22,6 +23,7 @@ from baidu_automation.core.constants import APP_NAME, DESCRIPTION
 from baidu_automation.core.exceptions import BaiduAutomationError, ConfigError
 from baidu_automation.core.logging import setup_logging
 from baidu_automation.storage.migrator import StorageMigrator
+from baidu_automation.storage.profile_config import set_profile_config
 
 app = typer.Typer(help=DESCRIPTION, no_args_is_help=True, add_completion=False)
 config_app = typer.Typer(help="查看与检查本地配置", no_args_is_help=True)
@@ -30,6 +32,7 @@ app.add_typer(auth_app, name="auth")
 app.add_typer(account_app, name="account")
 app.add_typer(user_app, name="user")
 app.add_typer(files_app, name="files")
+app.add_typer(share_app, name="share")
 app.add_typer(upload_app, name="upload")
 app.add_typer(download_app, name="download")
 app.add_typer(compress_app, name="compress")
@@ -151,6 +154,70 @@ def config_check(ctx: typer.Context) -> None:
     typer.echo("凭据已配置")
     if settings.app_name:
         typer.echo(f"应用目录: {settings.app_dir}")
+
+
+def _parse_bool(value: str) -> bool:
+    lowered = value.strip().lower()
+    if lowered in {"true", "1", "yes", "on"}:
+        return True
+    if lowered in {"false", "0", "no", "off"}:
+        return False
+    raise ConfigError("布尔值只能是 true 或 false", detail=value)
+
+
+@config_app.command("set")
+def config_set(
+    ctx: typer.Context,
+    key: str = typer.Argument(..., help="配置项, 目前只支持 allow_arbitrary_path"),
+    value: str = typer.Argument(..., help="true 或 false"),
+) -> None:
+    """修改账户级配置.
+
+    allow_arbitrary_path 设为 true 前会联网探测真实权限:
+    有权限才写入 true, 否则(含探测失败)写入 false 并提示原因.
+    """
+    if key != "allow_arbitrary_path":
+        raise ConfigError("不支持的配置项", detail=f"{key}; 目前只支持 allow_arbitrary_path")
+    settings: Settings = ctx.obj or get_settings()
+    wanted = _parse_bool(value)
+
+    final = wanted
+    reason = ""
+    if wanted:
+        from baidu_automation.runtime import build_client
+        from baidu_automation.services.path_permission import (
+            PermissionResult,
+            probe_arbitrary_path,
+            write_cache,
+        )
+
+        # 复制一份并关掉开关, 避免 build_client 里再探测一次
+        probe_settings = settings.model_copy(update={"allow_arbitrary_path": False})
+        try:
+            with build_client(probe_settings) as client:
+                result = probe_arbitrary_path(client)
+        except BaiduAutomationError as exc:
+            result = PermissionResult(False, False, f"探测失败: {exc}")
+        write_cache(settings.profile_dir, settings.app_name, result)
+        final, reason = result.granted, result.reason
+    else:
+        from baidu_automation.services.path_permission import clear_cache
+
+        clear_cache(settings.profile_dir)
+
+    path = set_profile_config(settings.profile_dir, key, final)
+    if settings._is_locked_field(key):
+        typer.echo("注意: 环境变量或显式参数优先于账户配置, 本次写入暂不生效")
+    if wanted and not final:
+        typer.secho(
+            f"无权限, allow_arbitrary_path 已写入 false: {reason} ({path})",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(
+        f"allow_arbitrary_path = {str(final).lower()} (账户: {settings.profile_name}, {path})"
+    )
 
 
 def run() -> None:

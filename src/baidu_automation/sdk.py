@@ -12,6 +12,8 @@ from baidu_automation.runtime import build_client, build_tasks
 from baidu_automation.services.batch_service import BatchService
 from baidu_automation.services.download_service import DownloadService
 from baidu_automation.services.file_service import FileService
+from baidu_automation.services.path_permission import enforce_path_permission
+from baidu_automation.services.share_service import ShareService
 from baidu_automation.services.upload_service import UploadService
 from baidu_automation.services.user_service import UserService
 from baidu_automation.tasks.manager import TaskManager
@@ -35,6 +37,7 @@ class Baidu:
         self.settings = settings
         self.tasks = tasks
         self.files = FileService(client)
+        self.share = ShareService(client)
         self.user = UserService(client)
         self.upload = UploadService(client)
         self.download = DownloadService(client)
@@ -99,6 +102,8 @@ class Baidu:
 
         client = BaiduClient(resolved, access_token=access_token)
         try:
+            # 外部注入令牌没有账户档可缓存, 每次都联网探测
+            enforce_path_permission(client, resolved, use_cache=False)
             tasks = build_tasks(resolved)
         except Exception:
             client.close()

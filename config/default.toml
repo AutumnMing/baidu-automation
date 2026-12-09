@@ -18,9 +18,10 @@ max_concurrency = 4
 auto_refresh = true
 
 # 是否允许访问 /apps/{app_name} 之外的网盘路径
-# 默认 true: 本项目使用的应用可访问全盘
-# 若换用了受目录限制的应用(2026-06-03 之后创建), 请改为 false 以便在本地就拦住越界路径
-allow_arbitrary_path = true
+# 默认 false: 只允许 /apps/{app_name}, 越界路径在本地直接拦截
+# 需要突破时执行 `bd config set allow_arbitrary_path true`: 会先联网探测真实权限,
+# 无权限(或探测失败)则写入 false. 手工把它改成 true 也会在运行时被探测, 无权限同样降级为 false
+allow_arbitrary_path = false
 
 # 本地批量压缩 (bd compress dir)
 # 7-Zip 可执行文件路径; 留空时依次查找 PATH 与常见安装目录

@@ -22,15 +22,15 @@ def test_defaults_loaded_from_toml():
     assert settings.log_level == "INFO"
     assert settings.request_timeout == 30.0
     assert settings.retry_attempts == 3
-    assert settings.allow_arbitrary_path is True
+    assert settings.allow_arbitrary_path is False
 
 
 def test_env_overrides_toml(monkeypatch):
     monkeypatch.setenv("BD_LOG_LEVEL", "DEBUG")
-    monkeypatch.setenv("BD_ALLOW_ARBITRARY_PATH", "false")
+    monkeypatch.setenv("BD_ALLOW_ARBITRARY_PATH", "true")
     settings = Settings()
     assert settings.log_level == "DEBUG"
-    assert settings.allow_arbitrary_path is False
+    assert settings.allow_arbitrary_path is True
 
 
 def test_app_dir_follows_app_name(monkeypatch):
@@ -347,7 +347,7 @@ def test_switching_accounts_does_not_leak_profile_overrides(tmp_path):
     profile_a = user_dir / "profiles" / "a"
     profile_a.mkdir(parents=True)
     (profile_a / "config.toml").write_text(
-        'app_name = "app-a"\nallow_arbitrary_path = false\nmax_concurrency = 9\n',
+        'app_name = "app-a"\nallow_arbitrary_path = true\nmax_concurrency = 9\n',
         encoding="utf-8",
     )
     CredentialStore.for_profile(profile_a).save(
@@ -360,7 +360,7 @@ def test_switching_accounts_does_not_leak_profile_overrides(tmp_path):
     assert acct_a.credential_source == "profile"
     assert acct_a.require_credentials() == ("ak-a", "sk-a")
     assert acct_a.app_name == "app-a"
-    assert acct_a.allow_arbitrary_path is False
+    assert acct_a.allow_arbitrary_path is True
     assert acct_a.max_concurrency == 9
 
     acct_b = acct_a.with_account("b")
@@ -368,7 +368,7 @@ def test_switching_accounts_does_not_leak_profile_overrides(tmp_path):
     assert acct_b.is_configured is False
     assert acct_b.app_id is None
     assert acct_b.app_name is None
-    assert acct_b.allow_arbitrary_path is True
+    assert acct_b.allow_arbitrary_path is False
     assert acct_b.max_concurrency == 4
 
     # 存在 .env 时切换回无独立配置的账户 b 应回落到 .env 值
@@ -381,7 +381,7 @@ def test_switching_accounts_does_not_leak_profile_overrides(tmp_path):
     assert acct_b_env.credential_source == "dotenv"
     assert acct_b_env.require_credentials() == ("env-ak", "env-sk")
     assert acct_b_env.app_name == "env-app"
-    assert acct_b_env.allow_arbitrary_path is True
+    assert acct_b_env.allow_arbitrary_path is False
     assert acct_b_env.max_concurrency == 4
 
 

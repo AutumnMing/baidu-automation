@@ -61,8 +61,9 @@ class Settings(BaseSettings):
     max_concurrency: int = 4
     single_upload_limit: int = Field(default=4 * 1024 * 1024, ge=0)
     auto_refresh: bool = True
-    # 与 config/default.toml 保持一致: 安装后没有仓库 TOML 时也按此默认值生效
-    allow_arbitrary_path: bool = True
+    # 与 config/default.toml 保持一致: 默认只允许应用目录;
+    # 改为 True 需要真实权限, 见 services/path_permission.py 与 `bd config set`
+    allow_arbitrary_path: bool = False
     user_config_dir: Path = Field(
         default_factory=lambda: Path(_user_config_dir(APP_NAME, appauthor=False))
     )
@@ -274,7 +275,7 @@ class Settings(BaseSettings):
             return
         raise ConfigError(
             "远端路径超出应用目录范围",
-            detail=f"允许范围 {app_dir}; 如需访问其他目录请设置 BD_ALLOW_ARBITRARY_PATH=true",
+            detail=f"允许范围 {app_dir}; 如需访问其他目录请执行 bd config set allow_arbitrary_path true (需要真实权限)",
         )
 
     def to_public_dict(self) -> dict[str, Any]:

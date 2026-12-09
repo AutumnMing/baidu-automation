@@ -13,12 +13,15 @@ runner = CliRunner()
 
 
 class FakeFilesAPI:
-    def __init__(self, missing: bool = False) -> None:
+    def __init__(self, *, deny_root: bool = False, missing: bool = False) -> None:
         self.calls: list[tuple] = []
+        self.deny_root = deny_root
         self.missing = missing
 
     def list_dir(self, path, **kwargs):
         self.calls.append(("list_dir", path, kwargs))
+        if self.deny_root and path == "/":
+            raise APIError("路径超范围", errno=20020)
         if self.missing and path.startswith("/apps/"):
             raise APIError("接口返回错误码 -9: 文件或目录不存在", errno=-9)
         if path == "/apps/demo":
@@ -88,9 +91,9 @@ class FakeFilesAPI:
 
 
 class FakeClient:
-    def __init__(self, missing: bool = False) -> None:
+    def __init__(self, *, deny_root: bool = False, missing: bool = False) -> None:
         self.settings = Settings()
-        self.files = FakeFilesAPI(missing)
+        self.files = FakeFilesAPI(deny_root=deny_root, missing=missing)
 
     def __enter__(self):
         return self
@@ -99,8 +102,8 @@ class FakeClient:
         return False
 
 
-def _patch(monkeypatch, *, missing: bool = False) -> FakeClient:
-    fake = FakeClient(missing)
+def _patch(monkeypatch, *, deny_root: bool = False, missing: bool = False) -> FakeClient:
+    fake = FakeClient(deny_root=deny_root, missing=missing)
     monkeypatch.setattr("baidu_automation.cli.files.build_client", lambda settings: fake)
     return fake
 
@@ -114,11 +117,12 @@ def test_list_prints_entries(monkeypatch):
     assert fake.files.calls[0][0] == "list_dir"
 
 
-def test_list_defaults_to_app_dir(monkeypatch):
+def test_list_defaults_to_root(monkeypatch):
+    monkeypatch.setenv("BD_APP_NAME", "autobp")
     fake = _patch(monkeypatch)
     result = runner.invoke(app, ["files", "list"])
     assert result.exit_code == 0
-    # 未配置 BD_APP_NAME 时回落到根目录
+    # 即使配置了 BD_APP_NAME, 未传路径时默认仍列出根目录
     assert fake.files.calls[0][1] == "/"
 
 
@@ -178,14 +182,14 @@ def test_delete_with_yes_skips_confirmation(monkeypatch):
     assert fake.files.calls[0][0] == "delete"
 
 
-def test_list_missing_app_dir_falls_back_to_root(monkeypatch):
-    """应用目录不存在时自动回落到根目录, 而不是直接报错."""
+def test_list_root_denied_falls_back_to_app_dir(monkeypatch):
+    """根目录无权访问且配置了应用名时自动回落到应用目录, 而不是直接报错."""
     monkeypatch.setenv("BD_APP_NAME", "autobp")
-    fake = _patch(monkeypatch, missing=True)
+    fake = _patch(monkeypatch, deny_root=True)
     result = runner.invoke(app, ["files", "list"])
     assert result.exit_code == 0
-    assert "已改为列出网盘根目录" in result.output
-    assert fake.files.calls[-1][1] == "/"
+    assert "已改为列出应用目录 /apps/autobp" in result.output
+    assert fake.files.calls[-1][1] == "/apps/autobp"
 
 
 def test_list_missing_explicit_path_still_errors(monkeypatch):
