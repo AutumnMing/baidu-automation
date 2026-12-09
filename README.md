@@ -57,6 +57,7 @@ cp .env.example .env
 | `BD_ACCOUNT` | 可选，默认账户别名；不填时取 `active_profile`，再缺省为 `default` |
 | `BD_VERIFY_ACCOUNT` | 可选，是否校验令牌与账户档绑定的账号一致，默认 `true` |
 | `BD_DOWNLOAD_ROOT` | 可选，下载根目录；设置后自动追加账户子目录 |
+| `BD_SHARE_SAVE_DIR` | 可选，分享转存默认目录；留空落到 `/apps/{名称}`，相对路径锚定应用目录 |
 | `BD_USER_CONFIG_DIR` | 可选，配置根目录，默认 `%LOCALAPPDATA%\baidu-automation` |
 | `BD_SEVENZIP_PATH` | 可选，7z 可执行文件路径；留空时自动查找 |
 | `BD_COMPRESS_FORMAT` | 可选，默认压缩格式 `7z` / `zip`，默认 `7z` |
@@ -252,6 +253,28 @@ bd files copy /apps/autobp/a.txt /apps/autobp/sub
 
 ```bash
 bd files delete /apps/autobp/a.txt --yes
+```
+
+分享管理与转存（支持创建/查看/取消分享，以及解析链接/提取码验证/转存到个人网盘）：
+
+```bash
+bd share create /apps/autobp/a.zip --period 7 --pwd ab12
+```
+
+```bash
+bd share list --page 1 --limit 20
+```
+
+```bash
+bd share cancel 123456789 --yes
+```
+
+```bash
+bd share inspect "https://pan.baidu.com/s/1xxx 提取码: ab12"
+```
+
+```bash
+bd share save "https://pan.baidu.com/s/1xxx 提取码: ab12" --dest share_saved
 ```
 
 上传（默认落在 `/apps/{BD_APP_NAME}`，可用 `--remote` 指定其他目录）：

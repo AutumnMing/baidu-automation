@@ -202,9 +202,7 @@ def cancel_shares(body: ShareCancelRequest, bd: Baidu = Depends(get_baidu)) -> d
 
 
 @router.post("/shares/inspect", response_model=ShareBrowseResult, response_model_by_alias=False)
-def inspect_share(
-    body: ShareInspectRequest, bd: Baidu = Depends(get_baidu)
-) -> ShareBrowseResult:
+def inspect_share(body: ShareInspectRequest, bd: Baidu = Depends(get_baidu)) -> ShareBrowseResult:
     return bd.share.inspect(
         body.link,
         pwd=body.pwd,

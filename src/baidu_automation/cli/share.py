@@ -32,12 +32,8 @@ def _format_ctime(ctime: int) -> str:
 def create_cmd(
     ctx: typer.Context,
     paths: list[str] | None = typer.Argument(None, help="要分享的网盘路径, 可多个"),
-    fs_ids: list[int] | None = typer.Option(
-        None, "--fs-id", help="直接指定 fs_id, 可重复传入"
-    ),
-    period: int = typer.Option(
-        7, "--period", "-p", help="有效期天数: 1 / 7 / 30 / 0(永久)"
-    ),
+    fs_ids: list[int] | None = typer.Option(None, "--fs-id", help="直接指定 fs_id, 可重复传入"),
+    period: int = typer.Option(7, "--period", "-p", help="有效期天数: 1 / 7 / 30 / 0(永久)"),
     pwd: str | None = typer.Option(None, "--pwd", help="4 位提取码, 留空自动生成"),
     json_out: bool = typer.Option(False, "--json", help="以 JSON 输出"),
 ) -> None:
@@ -155,9 +151,7 @@ def save_cmd(
         None, "--dest", "-d", help="转存目标网盘目录(缺省读取 share_save_dir 配置)"
     ),
     pwd: str | None = typer.Option(None, "--pwd", help="4 位提取码(覆盖文案中提取码)"),
-    fs_ids: list[int] | None = typer.Option(
-        None, "--fs-id", help="仅转存指定 fs_id, 可重复传入"
-    ),
+    fs_ids: list[int] | None = typer.Option(None, "--fs-id", help="仅转存指定 fs_id, 可重复传入"),
     names: list[str] | None = typer.Option(
         None, "--name", help="仅转存分享根目录下的指定名称条目, 可重复传入"
     ),

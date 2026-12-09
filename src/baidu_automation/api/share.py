@@ -180,7 +180,9 @@ class ShareAPI(BaseAPI):
             headers=headers or None,
         )
         extra_list = (payload.get("extra") or {}).get("list") or []
-        transferred = [str(item["to"]) for item in extra_list if isinstance(item, dict) and "to" in item]
+        transferred = [
+            str(item["to"]) for item in extra_list if isinstance(item, dict) and "to" in item
+        ]
         return ShareTransferResult(
             share_id=share_id,
             dest_dir=dest_dir,

@@ -75,7 +75,13 @@ class FakeClient:
         return "rk"
 
     def list_shared(
-        self, surl: str, *, randsk: str = "", dir_path: str | None = None, page: int = 1, num: int = 100
+        self,
+        surl: str,
+        *,
+        randsk: str = "",
+        dir_path: str | None = None,
+        page: int = 1,
+        num: int = 100,
     ) -> ShareBrowseResult:
         return ShareBrowseResult(
             share_id=555,
@@ -163,7 +169,14 @@ def test_share_inspect_and_save(monkeypatch, tmp_path) -> None:
 
     res_save = runner.invoke(
         app,
-        ["share", "save", "https://pan.baidu.com/s/1mock 提取码: ab12", "--dest", "share_1", "--json"],
+        [
+            "share",
+            "save",
+            "https://pan.baidu.com/s/1mock 提取码: ab12",
+            "--dest",
+            "share_1",
+            "--json",
+        ],
     )
     assert res_save.exit_code == 0
     data = json.loads(res_save.stdout)

@@ -175,7 +175,12 @@ def test_verify_list_shared_and_transfer() -> None:
             assert form["path"] == ["/apps/demo/share_saved"]
             return httpx.Response(
                 200,
-                json={"errno": 0, "extra": {"list": [{"from": "/sub/a.txt", "to": "/apps/demo/share_saved/a.txt"}]}},
+                json={
+                    "errno": 0,
+                    "extra": {
+                        "list": [{"from": "/sub/a.txt", "to": "/apps/demo/share_saved/a.txt"}]
+                    },
+                },
             )
         raise AssertionError(f"unexpected path: {request.url.path}")
 
@@ -188,6 +193,8 @@ def test_verify_list_shared_and_transfer() -> None:
     assert browse.uk == 666
     assert browse.entries[0].fs_id == 1001
 
-    transfer = api.transfer(555, 666, [1001], "/apps/demo/share_saved", randsk=randsk, surl="1abcXYZ")
+    transfer = api.transfer(
+        555, 666, [1001], "/apps/demo/share_saved", randsk=randsk, surl="1abcXYZ"
+    )
     assert transfer.dest_dir == "/apps/demo/share_saved"
     assert transfer.transferred_paths == ["/apps/demo/share_saved/a.txt"]

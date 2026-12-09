@@ -75,7 +75,13 @@ class FakeShareAPI:
         return "rk123"
 
     def list_shared(
-        self, surl: str, *, randsk: str = "", dir_path: str | None = None, page: int = 1, num: int = 100
+        self,
+        surl: str,
+        *,
+        randsk: str = "",
+        dir_path: str | None = None,
+        page: int = 1,
+        num: int = 100,
     ) -> ShareBrowseResult:
         return ShareBrowseResult(
             share_id=555,
